@@ -3,30 +3,7 @@ import { Upload, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/axios";
 
-/**
- * ImageUploader – lazy upload version.
- *
- * Khi user chọn file:
- *   - Chỉ preview local (URL.createObjectURL), CHƯA upload lên Cloudinary.
- *   - Gọi onFileSelect(file) để component cha giữ file.
- *
- * Khi user nhấn X (remove):
- *   - Nếu có publicId (ảnh đã lưu trên Cloudinary từ lần save trước) → KHÔNG xóa ngay,
- *     chỉ gọi onRemove() để component cha tự xử lý (xóa khi save hoặc hủy).
- *   - Nếu chỉ là preview local → revoke objectURL, gọi onRemove().
- *
- * Upload thực sự xảy ra khi form submit (component cha gọi uploadPending()).
- *
- * Props:
- *   value        – URL ảnh hiện tại (cloudinary URL hoặc objectURL preview)
- *   publicId     – publicId Cloudinary của ảnh đã lưu (nếu có)
- *   pendingFile  – File object đang chờ upload (do component cha giữ)
- *   onFileSelect – (file: File) => void  – khi chọn file mới
- *   onRemove     – () => void            – khi nhấn X
- *   folder       – folder Cloudinary
- *   aspectRatio  – "square" | "wide"
- *   className
- */
+
 export function ImageUploader({
   value,
   publicId,

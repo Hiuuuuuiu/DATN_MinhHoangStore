@@ -4,7 +4,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { paginate } from "../utils/paginate.js";
 import { syncProductsWithCoupons } from "../libs/meili.js";
 
-// ─── Helper: re-sync Meili cho các products liên quan tới coupon ───────────────
+// Đồng bộ hóa danh sách các sản phẩm và mã giảm giá đi kèm lên công cụ tìm kiếm Meilisearch
 async function resyncCouponProducts(productIds) {
   if (!productIds?.length) return;
   const now = new Date();
@@ -12,7 +12,6 @@ async function resyncCouponProducts(productIds) {
     .populate("brand", "name slug").lean();
   if (!products.length) return;
 
-  // Build coupon map cho các product này
   const coupons = await Coupon.find({
     isActive: true,
     applicableProducts: { $in: productIds },
@@ -36,8 +35,7 @@ async function resyncCouponProducts(productIds) {
   await syncProductsWithCoupons(products, couponMap);
 }
 
-// ─── ADMIN ────────────────────────────────────────────────────────────────────
-
+// Lấy danh sách các mã giảm giá hiện có trong hệ thống có phân trang và bộ lọc theo trạng thái hoạt động
 export const getCoupons = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20, isActive } = req.query;
   const filter = {};
@@ -50,6 +48,7 @@ export const getCoupons = asyncHandler(async (req, res) => {
   return res.json({ coupons, total, page: Number(page), totalPages });
 });
 
+// Tạo mới một mã giảm giá vào cơ sở dữ liệu và kích hoạt đồng bộ hóa sản phẩm liên quan lên Meilisearch
 export const createCoupon = asyncHandler(async (req, res) => {
   const { code, description, type, value, maxDiscount, minOrderValue, startDate, expiresAt, applicableProducts } = req.body;
   if (!code || !type || value == null) return res.status(400).json({ message: "Thiếu thông tin bắt buộc" });
@@ -68,6 +67,7 @@ export const createCoupon = asyncHandler(async (req, res) => {
   return res.status(201).json({ message: "Tạo mã thành công", coupon });
 });
 
+// Cập nhật thông tin chi tiết của một mã giảm giá theo ID và cập nhật lại dữ liệu sản phẩm tương ứng trên Meilisearch
 export const updateCoupon = asyncHandler(async (req, res) => {
   const coupon = await Coupon.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })
     .populate("applicableProducts", "name thumbnail slug");
@@ -76,15 +76,7 @@ export const updateCoupon = asyncHandler(async (req, res) => {
   return res.json({ message: "Cập nhật thành công", coupon });
 });
 
-export const deleteCoupon = asyncHandler(async (req, res) => {
-  const coupon = await Coupon.findByIdAndDelete(req.params.id);
-  if (!coupon) return res.status(404).json({ message: "Không tìm thấy mã" });
-  resyncCouponProducts(coupon.applicableProducts).catch(console.warn);
-  return res.sendStatus(204);
-});
-
-// ─── PUBLIC ───────────────────────────────────────────────────────────────────
-
+// Kiểm tra tính hợp lệ của mã giảm giá dựa trên thời hạn, giá trị đơn hàng, sản phẩm áp dụng và tính toán số tiền được giảm bớt
 export const validateCoupon = asyncHandler(async (req, res) => {
   const { code, orderTotal, productIds } = req.body;
   if (!code) return res.status(400).json({ message: "Thiếu mã giảm giá" });

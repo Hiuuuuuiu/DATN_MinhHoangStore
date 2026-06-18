@@ -4,31 +4,27 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { calcFinalPrice } from "../utils/couponPrice.js";
 import { getActiveCouponMap } from "../utils/couponMap.js";
 
-// ─── GET /api/cart ────────────────────────────────────────────────────────────
+// Lấy thông tin chi tiết các sản phẩm trong giỏ hàng của người dùng kèm giá bán sau khi áp mã giảm giá và số lượng tồn kho thực tế
 export const getCart = asyncHandler(async (req, res) => {
   const cart = await Cart.findOne({ user: req.user._id }).lean();
   if (!cart) return res.json({ items: [] });
 
-  // Lấy coupon active cho tất cả product trong giỏ
   const productIds = [...new Set(cart.items.map((i) => i.product.toString()))];
-  const couponMap  = await getActiveCouponMap(productIds);
+  const couponMap   = await getActiveCouponMap(productIds);
 
-  // Lấy stock thực tế + slug + originType từ DB
   const products = await Product.find(
     { _id: { $in: productIds } },
     { slug: 1, originType: 1, "variants._id": 1, "variants.stock": 1 }
   ).lean();
 
-  // Map: productId (string) → slug / originType
   const slugMap       = {};
   const originTypeMap = {};
-  // Map: variantId (string) → stock — build với cả _id.toString() để chắc chắn
   const stockMap = {};
   products.forEach((p) => {
     slugMap[p._id.toString()]       = p.slug;
     originTypeMap[p._id.toString()] = p.originType || "";
     (p.variants || []).forEach((v) => {
-      stockMap[String(v._id)] = v.stock; // luôn là số, kể cả 0
+      stockMap[String(v._id)] = v.stock;
     });
   });
 
@@ -45,13 +41,11 @@ export const getCart = asyncHandler(async (req, res) => {
       ? basePrice
       : (comparePrice > basePrice ? comparePrice : null);
 
-    // Lấy stock thực tế — dùng String() cho cả 2 phía để tránh ObjectId vs string mismatch
     const variantKey = String(item.variantId);
     const realStock  = stockMap.hasOwnProperty(variantKey)
-      ? stockMap[variantKey]   // số chính xác từ DB, kể cả 0
-      : null;                  // variant bị xóa khỏi product
+      ? stockMap[variantKey]
+      : null;
 
-    // Nếu variant không còn tồn tại trong DB → coi như hết hàng (maxStock = 0)
     const maxStock = realStock !== null ? realStock : 0;
 
     return {
@@ -76,7 +70,7 @@ export const getCart = asyncHandler(async (req, res) => {
   return res.json({ items });
 });
 
-// ─── POST /api/cart/add ───────────────────────────────────────────────────────
+// Thêm mới sản phẩm kèm biến thể lựa chọn vào giỏ hàng hoặc tăng số lượng nếu sản phẩm đã tồn tại
 export const addToCart = asyncHandler(async (req, res) => {
   const { productId, variantId, quantity = 1 } = req.body;
 
@@ -100,7 +94,6 @@ export const addToCart = asyncHandler(async (req, res) => {
     cart = await Cart.create({ user: req.user._id, items: [] });
   }
 
-  // Nếu đã có item với cùng product+variant thì tăng số lượng
   const existing = cart.items.find(
     (i) => i.product.toString() === productId && i.variantId.toString() === variantId
   );
@@ -134,7 +127,7 @@ export const addToCart = asyncHandler(async (req, res) => {
   return res.json({ message: "Đã thêm vào giỏ hàng", itemCount: cart.items.length });
 });
 
-// ─── PUT /api/cart/update ─────────────────────────────────────────────────────
+// Cập nhật số lượng của một sản phẩm trong giỏ hàng và xóa sản phẩm đó nếu số lượng cập nhật nhỏ hơn hoặc bằng không
 export const updateCart = asyncHandler(async (req, res) => {
   const { productId, variantId, quantity } = req.body;
 
@@ -156,7 +149,6 @@ export const updateCart = asyncHandler(async (req, res) => {
       (i) => !(i.product.toString() === productId && i.variantId.toString() === variantId)
     );
   } else {
-    // Kiểm tra tồn kho
     const product = await Product.findById(productId);
     const variant = product?.variants.id(variantId);
     if (variant && variant.stock < quantity) {
@@ -169,7 +161,7 @@ export const updateCart = asyncHandler(async (req, res) => {
   return res.json({ message: "Đã cập nhật giỏ hàng" });
 });
 
-// ─── DELETE /api/cart/remove ──────────────────────────────────────────────────
+// Loại bỏ hoàn toàn một sản phẩm cụ thể theo biến thể được chọn ra khỏi giỏ hàng
 export const removeFromCart = asyncHandler(async (req, res) => {
   const { productId, variantId } = req.body;
 
@@ -188,7 +180,7 @@ export const removeFromCart = asyncHandler(async (req, res) => {
   return res.json({ message: "Đã xoá khỏi giỏ hàng" });
 });
 
-// ─── DELETE /api/cart/clear ───────────────────────────────────────────────────
+// Xóa bỏ tất cả các mặt hàng hiện có để đưa danh sách sản phẩm trong giỏ hàng về rỗng
 export const clearCart = asyncHandler(async (req, res) => {
   await Cart.findOneAndUpdate({ user: req.user._id }, { items: [] });
   return res.json({ message: "Đã xoá toàn bộ giỏ hàng" });

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Pencil, Trash2, Tag } from "lucide-react";
+import { Plus, Pencil, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -133,18 +133,6 @@ export default function CouponsPage() {
     } finally { setSaving(false); }
   };
 
-  const handleDelete = async (coupon) => {
-    if (!confirm(`Xoá mã "${coupon.code}"?`)) return;
-    try {
-      await couponService.delete(coupon._id);
-      toast.success("Đã xoá!"); refetch();
-    } catch (err) {
-      toast.error("Lỗi xoá");
-    }
-  };
-
-
-
   const openEdit = (coupon) => {
     const appProd = Array.isArray(coupon.applicableProducts)
       ? coupon.applicableProducts.map(p => (typeof p === "string" ? p : p._id))
@@ -221,14 +209,9 @@ export default function CouponsPage() {
               {(() => { const s = getCouponStatus(coupon); return <Badge variant={s.variant}>{s.label}</Badge>; })()}
             </TableCell>
             <TableCell>
-              <div className="flex gap-1">
-                <Button variant="ghost" size="icon-sm" onClick={() => openEdit(coupon)}>
-                  <Pencil className="size-3.5" />
-                </Button>
-                <Button variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive" onClick={() => handleDelete(coupon)}>
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
+              <Button variant="ghost" size="icon-sm" onClick={() => openEdit(coupon)}>
+                <Pencil className="size-3.5" />
+              </Button>
             </TableCell>
           </TableRow>
         )}

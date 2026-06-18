@@ -1,3 +1,4 @@
+// Trả về thông tin chi tiết của người dùng hiện tại đang đăng nhập trong hệ thống từ dữ liệu request
 export const authMe = async (req, res) => {
   try {
     return res.status(200).json({ user: req.user });
@@ -7,6 +8,7 @@ export const authMe = async (req, res) => {
   }
 };
 
+// Cập nhật các thông tin cá nhân cơ bản của tài khoản người dùng hiện tại và trả về dữ liệu mới sau khi lưu
 export const updateMe = async (req, res) => {
   try {
     const { displayName, phone, birthday } = req.body;

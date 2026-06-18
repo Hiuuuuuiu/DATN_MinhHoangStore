@@ -4,8 +4,7 @@ import Order from "../models/Order.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { paginate } from "../utils/paginate.js";
 
-// ─── Helper ───────────────────────────────────────────────────────────────────
-
+// Tính toán lại điểm số đánh giá trung bình và tổng số lượng đánh giá đã được duyệt của một sản phẩm
 async function recalcRating(productId) {
   const [stat] = await Review.aggregate([
     { $match: { product: productId, status: "approved" } },
@@ -17,7 +16,7 @@ async function recalcRating(productId) {
   });
 }
 
-// Kiểm tra user đã mua và nhận hàng sản phẩm này chưa
+// Kiểm tra xem người dùng hiện tại đã từng mua và nhận thành công một sản phẩm cụ thể hay chưa
 async function hasPurchasedProduct(userId, productId) {
   const order = await Order.findOne({
     user: userId,
@@ -27,8 +26,7 @@ async function hasPurchasedProduct(userId, productId) {
   return !!order;
 }
 
-// ─── PUBLIC ───────────────────────────────────────────────────────────────────
-
+// Lấy danh sách các đánh giá đã được phê duyệt của một sản phẩm cụ thể hỗ trợ phân trang phục vụ phía Client
 export const getReviews = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10 } = req.query;
   const filter = { product: req.params.productId, status: "approved" };
@@ -40,7 +38,7 @@ export const getReviews = asyncHandler(async (req, res) => {
   return res.json({ reviews, total, page: Number(page), totalPages });
 });
 
-// Endpoint kiểm tra quyền đánh giá: đã mua + nhận hàng, chưa đánh giá lần nào
+// Kiểm tra và trả về điều kiện hợp lệ để người dùng có quyền gửi đánh giá cho một sản phẩm hay không
 export const canReview = asyncHandler(async (req, res) => {
   const { productId } = req.params;
   const userId = req.user._id;
@@ -57,6 +55,7 @@ export const canReview = asyncHandler(async (req, res) => {
   });
 });
 
+// Tiếp nhận thông tin, kiểm tra điều kiện mua hàng và gửi một đánh giá mới cho sản phẩm ở trạng thái chờ duyệt
 export const createReview = asyncHandler(async (req, res) => {
   const { productId } = req.params;
   const { rating, content } = req.body;
@@ -78,6 +77,7 @@ export const createReview = asyncHandler(async (req, res) => {
   return res.status(201).json({ message: "Đã gửi đánh giá, chờ duyệt", review });
 });
 
+// Tìm kiếm và xóa bỏ một đánh giá do chính người dùng hiện tại sở hữu, sau đó cập nhật lại điểm số sản phẩm
 export const deleteMyReview = asyncHandler(async (req, res) => {
   const review = await Review.findOne({ _id: req.params.id, user: req.user._id });
   if (!review) return res.status(404).json({ message: "Không tìm thấy đánh giá" });
@@ -87,8 +87,7 @@ export const deleteMyReview = asyncHandler(async (req, res) => {
   return res.sendStatus(204);
 });
 
-// ─── ADMIN ────────────────────────────────────────────────────────────────────
-
+// Lấy toàn bộ danh sách đánh giá hệ thống có bộ lọc theo trạng thái và phân trang dành riêng cho Admin quản trị
 export const getAdminReviews = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20, status } = req.query;
   const filter = {};
@@ -104,6 +103,7 @@ export const getAdminReviews = asyncHandler(async (req, res) => {
   return res.json({ reviews, total, page: Number(page), totalPages });
 });
 
+// Cập nhật trạng thái kiểm duyệt kèm ghi chú của Admin cho một bài đánh giá và cập nhật lại điểm số sản phẩm liên quan
 export const updateReviewStatus = asyncHandler(async (req, res) => {
   const { status, adminNote } = req.body;
   if (!["approved", "hidden", "pending"].includes(status)) {

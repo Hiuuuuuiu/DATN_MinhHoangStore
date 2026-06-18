@@ -1,17 +1,4 @@
-/**
- * EmailVerifyModal.jsx
- *
- * Xác thực Gmail bằng OTP 6 số khi đặt hàng.
- * Chỉ hiển thị với tài khoản local (không phải Google).
- *
- * Flow:
- *  1. Hiện modal → user bấm "Gửi mã" → POST /api/email-otp/send
- *  2. User nhập OTP nhận được trong email → POST /api/email-otp/verify
- *  3. onVerified() được gọi → CheckoutPage tiếp tục đặt hàng
- *
- * Props:
- *  - open, onClose, onVerified(), userEmail
- */
+
 import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Loader2, Mail, ShieldCheck } from "lucide-react";

@@ -25,7 +25,6 @@ export const PERIODS = [
   { label: "7 ngày",   value: "7d"     },
   { label: "30 ngày",  value: "30d"    },
   { label: "1 năm",    value: "year"   },
-  { label: "Tất cả",   value: "all"    },
   { label: "Tuỳ chọn", value: "custom" },
 ];
 

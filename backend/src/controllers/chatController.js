@@ -4,9 +4,8 @@ import Notification from "../models/Notification.js";
 import User from "../models/User.js";
 import {asyncHandler} from "../utils/asyncHandler.js";
 
-// ─── Lấy danh sách conversations (admin/nhanvien) ────────────────────────────
+// Thống kê danh sách các cuộc hội thoại kèm tin nhắn cuối cùng và số lượng tin chưa đọc dành cho quản trị viên hoặc nhân viên
 export const getConversations = asyncHandler(async (req, res) => {
-  // Lấy tất cả unique conversationId + tin nhắn cuối + số chưa đọc
   const conversations = await Message.aggregate([
     {
       $group: {
@@ -26,7 +25,6 @@ export const getConversations = asyncHandler(async (req, res) => {
     { $sort: { "lastMessage.createdAt": -1 } },
   ]);
 
-  // Lấy thông tin user cho từng conversation
   const enriched = await Promise.all(
     conversations.map(async (conv) => {
       const userId = conv._id.replace("user_", "");
@@ -43,14 +41,13 @@ export const getConversations = asyncHandler(async (req, res) => {
   res.json(enriched);
 });
 
-// ─── Lấy messages của 1 conversation ─────────────────────────────────────────
+// Lấy danh sách tin nhắn theo phân trang của một cuộc hội thoại cụ thể và tự động cập nhật trạng thái đã đọc cho các tin nhắn đối phương gửi
 export const getMessages = asyncHandler(async (req, res) => {
   const { conversationId } = req.params;
   const page  = parseInt(req.query.page)  || 1;
   const limit = parseInt(req.query.limit) || 50;
   const skip  = (page - 1) * limit;
 
-  // Nếu là customer thì chỉ được xem conversation của chính mình
   if (req.user.role === "customer") {
     const expectedId = `user_${req.user._id}`;
     if (conversationId !== expectedId) {
@@ -67,15 +64,12 @@ export const getMessages = asyncHandler(async (req, res) => {
     Message.countDocuments({ conversationId }),
   ]);
 
-  // Đánh dấu đã đọc
   if (req.user.role !== "customer") {
-    // Admin đọc → đánh dấu tất cả tin của customer là đã đọc
     await Message.updateMany(
       { conversationId, senderRole: "customer", isRead: false },
       { isRead: true }
     );
   } else {
-    // Customer đọc → đánh dấu tin của admin là đã đọc
     await Message.updateMany(
       { conversationId, senderRole: { $in: ["admin", "nhanvien"] }, isRead: false },
       { isRead: true }
@@ -83,14 +77,14 @@ export const getMessages = asyncHandler(async (req, res) => {
   }
 
   res.json({
-    messages: messages.reverse(), // trả theo thứ tự cũ nhất → mới nhất
+    messages: messages.reverse(),
     total,
     page,
     totalPages: Math.ceil(total / limit),
   });
 });
 
-// ─── Gửi tin nhắn (REST fallback, main qua socket) ───────────────────────────
+// Khởi tạo và lưu một tin nhắn mới vào cuộc hội thoại thông qua phương thức REST API dự phòng
 export const sendMessage = asyncHandler(async (req, res) => {
   const { conversationId, content } = req.body;
 
@@ -98,7 +92,6 @@ export const sendMessage = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Nội dung tin nhắn không được để trống" });
   }
 
-  // Validate conversationId
   if (req.user.role === "customer") {
     const expectedId = `user_${req.user._id}`;
     if (conversationId !== expectedId) {
@@ -117,19 +110,17 @@ export const sendMessage = asyncHandler(async (req, res) => {
   res.status(201).json(message);
 });
 
-// ─── Đếm tin chưa đọc (dùng cho badge) ──────────────────────────────────────
+// Đếm tổng số lượng tin nhắn chưa đọc dựa trên vai trò của người dùng hiện tại để hiển thị huy hiệu thông báo
 export const getUnreadCount = asyncHandler(async (req, res) => {
   let query;
 
   if (req.user.role === "customer") {
-    // Customer: đếm tin admin gửi chưa đọc
     query = {
       conversationId: `user_${req.user._id}`,
       senderRole: { $in: ["admin", "nhanvien"] },
       isRead: false,
     };
   } else {
-    // Admin/nhanvien: đếm tin customer gửi chưa đọc (toàn bộ)
     query = { senderRole: "customer", isRead: false };
   }
 
@@ -137,7 +128,7 @@ export const getUnreadCount = asyncHandler(async (req, res) => {
   res.json({ count });
 });
 
-// ─── Notifications ────────────────────────────────────────────────────────────
+// Lấy danh sách các thông báo cá nhân của người dùng kèm theo tổng số lượng thông báo và số lượng chưa đọc
 export const getNotifications = asyncHandler(async (req, res) => {
   const page  = parseInt(req.query.page)  || 1;
   const limit = parseInt(req.query.limit) || 20;
@@ -155,8 +146,9 @@ export const getNotifications = asyncHandler(async (req, res) => {
   res.json({ notifications, total, unreadCount, page, totalPages: Math.ceil(total / limit) });
 });
 
+// Cập nhật trạng thái đã đọc cho các thông báo được chỉ định hoặc toàn bộ thông báo của người dùng hiện tại
 export const markNotificationsRead = asyncHandler(async (req, res) => {
-  const { ids } = req.body; // array of notification ids, hoặc rỗng = mark all
+  const { ids } = req.body;
 
   if (ids && ids.length > 0) {
     await Notification.updateMany(

@@ -11,8 +11,7 @@ import { VN_OFFSET_MS, startOfDayVN, parseDateVN, parseFlexDate } from "../utils
 import { REVENUE_EXCLUDE_STATUSES } from "../utils/orderStatus.js";
 import { notifyAdminsNewOrder, notifyOrderStatus, notifyAdminsCancelRequest } from "../libs/socket.js";
 
-// ─── Shared helpers ───────────────────────────────────────────────────────────
-
+// Hoàn trả lại số lượng hàng vào kho cho các biến thể sản phẩm khi đơn hàng bị hủy hoặc quá hạn thanh toán
 async function restoreStock(items) {
   await Promise.all(
     items.map((item) =>
@@ -24,13 +23,9 @@ async function restoreStock(items) {
   );
 }
 
-/**
- * cancelUnpaidVnpayOrders — hủy các đơn VNPay quá hạn chưa thanh toán.
- * Có thể gọi từ cron job hoặc endpoint admin.
- * Không trừ stock (VNPay orders chưa bao giờ trừ stock khi tạo).
- */
+// Tự động quét và hủy bỏ các đơn hàng thanh toán qua cổng VNPay đã quá hạn 30 phút mà chưa hoàn tất
 export const cancelUnpaidVnpayOrders = asyncHandler(async (req, res) => {
-  const cutoff = new Date(Date.now() - 30 * 60 * 1000); // 30 phút
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000);
   const staleOrders = await Order.find({
     paymentMethod: "vnpay",
     paymentStatus: "pending",
@@ -47,11 +42,10 @@ export const cancelUnpaidVnpayOrders = asyncHandler(async (req, res) => {
     { status: "cancelled", cancelReason: "Hết thời gian thanh toán VNPay", cancelledAt: new Date() }
   );
 
-  // Không cần restoreStock — stock chưa bao giờ bị trừ với VNPay
-
   return res.json({ message: `Đã huỷ ${staleOrders.length} đơn VNPay hết hạn`, cancelled: staleOrders.length });
 });
 
+// Tính toán số tiền được giảm trừ dựa trên loại mã giảm giá và tổng giá trị tạm tính của đơn hàng
 function calcDiscount(coupon, subtotal) {
   if (!coupon) return 0;
   let discount = coupon.type === "percent"
@@ -61,6 +55,7 @@ function calcDiscount(coupon, subtotal) {
   return Math.min(discount, subtotal);
 }
 
+// Chuẩn hóa và tính điểm tổng hợp dựa trên số lượng bán, doanh thu, đánh giá để xếp hạng sản phẩm nổi bật
 function calcFeaturedScores(productSales, productDetails) {
   if (!productSales.length) return [];
 
@@ -100,8 +95,7 @@ function calcFeaturedScores(productSales, productDetails) {
   });
 }
 
-// ─── Build date range from period ─────────────────────────────────────────────
-
+// Xác định mốc thời gian bắt đầu và kết thúc dựa trên các tùy chọn khoảng thời gian được cung cấp
 function buildDateRange(period, fromQ, toQ) {
   const now = new Date();
 
@@ -116,13 +110,11 @@ function buildDateRange(period, fromQ, toQ) {
     return { from: parseDateVN(fromQ, false), to: parseDateVN(toQ, true) };
   }
 
-  // Tính start từ đầu ngày VN hiện tại rồi lùi về quá khứ
   const startOfToday = startOfDayVN(now);
   const periodMap = {
     "7d":    () => new Date(startOfToday.getTime() - 7  * 24 * 60 * 60 * 1000),
     "30d":   () => new Date(startOfToday.getTime() - 30 * 24 * 60 * 60 * 1000),
     "year":  () => {
-      // Ngày 01/01 năm hiện tại theo VN
       const vnNow = new Date(now.getTime() + VN_OFFSET_MS);
       return new Date(Date.UTC(vnNow.getUTCFullYear(), 0, 1) - VN_OFFSET_MS);
     },
@@ -135,7 +127,7 @@ function buildDateRange(period, fromQ, toQ) {
   return { from, to: now };
 }
 
-// ─── Helper: trừ stock cho danh sách items ────────────────────────────────────
+// Giảm trừ số lượng sản phẩm trong kho của các biến thể tương ứng khi đơn hàng được tạo thành công
 async function deductStock(items) {
   await Promise.all(
     items.map((item) =>
@@ -147,12 +139,11 @@ async function deductStock(items) {
   );
 }
 
-// ─── Helper: validate stock & build validatedItems (áp coupon sản phẩm) ───────
+// Kiểm tra số lượng tồn kho, áp dụng mã giảm giá riêng của từng sản phẩm và thiết lập danh sách mặt hàng hợp lệ
 async function validateAndBuildItems(items) {
   let subtotal = 0;
   const validatedItems = [];
 
-  // Lấy product coupon active cho tất cả sản phẩm trong đơn
   const productIds = items.map((i) => i.product);
   const couponMap = await getActiveCouponMap(productIds);
 
@@ -176,8 +167,8 @@ async function validateAndBuildItems(items) {
     validatedItems.push({
       product:     product._id,
       variantId:   variant._id,
-      name:        product.name,
-      slug:        product.slug,
+      name:         product.name,
+      slug:         product.slug,
       thumbnail:   product.thumbnail,
       color:       variant.color,
       storage:     variant.storage,
@@ -190,8 +181,7 @@ async function validateAndBuildItems(items) {
   return { validatedItems, subtotal };
 }
 
-// ─── USER ─────────────────────────────────────────────────────────────────────
-
+// Tiếp nhận thông tin, kiểm tra tính hợp lệ của kho hàng cùng mã giảm giá để khởi tạo đơn đặt hàng mới trong hệ thống
 export const createOrder = asyncHandler(async (req, res) => {
   const {
     items, shippingAddress, shippingFee = 0, shippingProvider, estimatedDelivery,
@@ -201,7 +191,6 @@ export const createOrder = asyncHandler(async (req, res) => {
   if (!items?.length)                     return res.status(400).json({ message: "Giỏ hàng trống" });
   if (!shippingAddress || !paymentMethod) return res.status(400).json({ message: "Thiếu thông tin" });
 
-  // ── 1. Validate stock (luôn check, kể cả VNPay) ──────────────────────────
   let validatedItems, subtotal;
   try {
     ({ validatedItems, subtotal } = await validateAndBuildItems(items));
@@ -209,7 +198,6 @@ export const createOrder = asyncHandler(async (req, res) => {
     return res.status(err.status || 400).json({ message: err.message });
   }
 
-  // ── 2. Coupon ─────────────────────────────────────────────────────────────
   let appliedCoupon = null;
   if (couponCode) {
     const coupon = await Coupon.findOne({ code: couponCode.toUpperCase(), isActive: true });
@@ -223,7 +211,6 @@ export const createOrder = asyncHandler(async (req, res) => {
   const discount = calcDiscount(appliedCoupon, subtotal);
   const total    = subtotal - discount + shippingFee;
 
-  // ── 3. Tạo order ─────────────────────────────────────────────────────────
   const order = await Order.create({
     user: req.user._id,
     items: validatedItems,
@@ -232,13 +219,10 @@ export const createOrder = asyncHandler(async (req, res) => {
     couponCode: appliedCoupon?.code,
     coupon:     appliedCoupon?._id,
     paymentMethod, note,
-    // VNPay: chưa trừ stock, chờ IPN confirm
-    // COD:   sẽ trừ stock ngay bên dưới
     paymentStatus: paymentMethod === "cod" ? "pending" : "pending",
     status:        paymentMethod === "cod" ? "pending"  : "pending",
   });
 
-  // ── 4. COD → trừ stock + clear cart + gửi email ngay ─────────────────────
   if (paymentMethod === "cod") {
     await deductStock(validatedItems);
 
@@ -266,18 +250,16 @@ export const createOrder = asyncHandler(async (req, res) => {
     return res.status(201).json({ message: "Đặt hàng thành công!", order, paymentUrl: null });
   }
 
-  // ── 5. VNPay → KHÔNG trừ stock, KHÔNG clear cart — chờ IPN/Return ────────
-  //    Order được tạo với status "pending", paymentStatus "pending"
-  //    Nếu user bỏ không thanh toán → order sẽ bị auto-cancel (xem cancelUnpaidVnpayOrders)
   await order.populate("user", "displayName email");
 
   return res.status(201).json({
     message: "Đơn hàng đã được tạo, vui lòng hoàn tất thanh toán VNPay.",
     order,
-    paymentUrl: null, // FE sẽ gọi riêng /vnpay/create-payment-url với orderId này
+    paymentUrl: null,
   });
 });
 
+// Lấy danh sách lịch sử đơn hàng của chính người dùng đang đăng nhập có phân trang và bộ lọc trạng thái
 export const getMyOrders = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10, status } = req.query;
   const filter = { user: req.user._id };
@@ -287,11 +269,11 @@ export const getMyOrders = asyncHandler(async (req, res) => {
   return res.json({ orders, total, page: Number(page), totalPages });
 });
 
+// Tìm kiếm và hiển thị thông tin chi tiết một đơn hàng cụ thể thuộc sở hữu của người dùng hiện tại theo ID
 export const getMyOrderById = asyncHandler(async (req, res) => {
   const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
   if (!order) return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
 
-  // Backfill slug cho các order cũ chưa lưu slug
   const needsSlug = order.items.some((item) => !item.slug && item.product);
   if (needsSlug) {
     const Product = (await import("../models/Product.js")).default;
@@ -309,6 +291,7 @@ export const getMyOrderById = asyncHandler(async (req, res) => {
   return res.json(order);
 });
 
+// Tiếp nhận yêu cầu xin hủy đơn hàng từ phía khách hàng và gửi thông báo thời gian thực tới quản trị viên
 export const cancelMyOrder = asyncHandler(async (req, res) => {
   const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
   if (!order) return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
@@ -335,6 +318,7 @@ export const cancelMyOrder = asyncHandler(async (req, res) => {
   return res.json({ message: "Yêu cầu hủy đơn đã được gửi, vui lòng chờ admin xác nhận", order });
 });
 
+// Phê duyệt yêu cầu hủy đơn từ khách hàng, chuyển trạng thái đơn sang đã hủy và hoàn lại số lượng sản phẩm vào kho
 export const approveCancelOrder = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id).populate("user", "displayName email");
   if (!order) return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
@@ -357,6 +341,7 @@ export const approveCancelOrder = asyncHandler(async (req, res) => {
   return res.json({ message: "Đã duyệt hủy đơn thành công", order });
 });
 
+// Từ chối yêu cầu xin hủy đơn của khách hàng và đưa trạng thái đơn hàng quay trở về trạng thái chờ xử lý ban đầu
 export const rejectCancelOrder = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id).populate("user", "displayName email");
   if (!order) return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
@@ -373,8 +358,7 @@ export const rejectCancelOrder = asyncHandler(async (req, res) => {
   return res.json({ message: "Đã từ chối yêu cầu hủy đơn", order });
 });
 
-// ─── ADMIN ────────────────────────────────────────────────────────────────────
-
+// Truy xuất toàn bộ danh sách đơn hàng trong hệ thống dành cho giao diện quản trị có tích hợp bộ lọc phức tạp và tìm kiếm
 export const getAdminOrders = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20, status, excludeStatus, from, to, search } = req.query;
 
@@ -382,7 +366,6 @@ export const getAdminOrders = asyncHandler(async (req, res) => {
   if (status) {
     filter.status = status;
   } else if (excludeStatus) {
-    // excludeStatus="cancelled,cancel_requested" → $nin
     filter.status = { $nin: excludeStatus.split(",").map((s) => s.trim()) };
   }
   if (from || to) {
@@ -399,12 +382,14 @@ export const getAdminOrders = asyncHandler(async (req, res) => {
   return res.json({ orders, total, page: Number(page), totalPages });
 });
 
+// Lấy thông tin chi tiết một đơn hàng bất kỳ trong hệ thống kèm thông tin định danh toàn diện của khách hàng cho Admin
 export const getAdminOrderById = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id).populate("user", "displayName email phone");
   if (!order) return res.status(404).json({ message: "Không tìm thấy đơn hàng" });
   return res.json(order);
 });
 
+// Cập nhật trạng thái vận hành của đơn hàng, cập nhật trạng thái thanh toán tương ứng và gửi thông báo đến khách hàng
 export const updateOrderStatus = asyncHandler(async (req, res) => {
   const VALID_STATUSES = ["pending", "confirmed", "shipping", "delivered", "cancelled"];
   const { status, cancelReason } = req.body;
@@ -460,44 +445,36 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   return res.json({ message: "Cập nhật trạng thái thành công", order });
 });
 
-// ─── REVENUE / STATS ──────────────────────────────────────────────────────────
-
+// Tập hợp và tính toán các chỉ số thống kê tài chính như doanh thu biểu đồ, tổng số đơn, doanh số thương hiệu và sản phẩm
 export const getRevenueStats = asyncHandler(async (req, res) => {
   const { period = "today", from: fromQ, to: toQ } = req.query;
   const { from, to } = buildDateRange(period, fromQ, toQ);
 
-  // Match stage: loại cancelled VÀ cancel_requested khỏi doanh thu
-  // cancel_requested = đơn đang chờ hủy, chưa chắc sẽ thực sự hoàn thành
   const baseMatch = { status: { $nin: REVENUE_EXCLUDE_STATUSES } };
   if (from) {
     baseMatch.createdAt = { $gte: from };
     if (to) baseMatch.createdAt.$lte = to;
   }
 
-  // byStatus: tính tất cả trạng thái (kể cả cancelled) để hiển thị breakdown đầy đủ
   const byStatusMatch = {};
   if (from) {
     byStatusMatch.createdAt = { $gte: from };
     if (to) byStatusMatch.createdAt.$lte = to;
   }
 
-  // Auto-detect chart grouping format
   let dateGroupFormat = "%Y-%m-%d";
   if (from && to) {
     const diffDays = (to - from) / (1000 * 60 * 60 * 24);
     if (diffDays > 90) dateGroupFormat = "%Y-%m";
   }
 
-  // Today stats: dùng startOfDayVN để đúng múi giờ VN
   const todayStart = startOfDayVN();
 
-  const [daily, summary, byStatus, productSales, todayStats] = await Promise.all([
-    // Chart: skip for "today" (no time series needed)
+  const [daily, summary, byStatus, productSales, todayStats, byBrand] = await Promise.all([
     period !== "today"
       ? Order.aggregate([
           { $match: baseMatch },
           { $group: {
-            // timezone: "+07:00" → group theo ngày VN thay vì UTC
             _id: { $dateToString: { format: dateGroupFormat, date: "$createdAt", timezone: "+07:00" } },
             revenue: { $sum: "$total" },
             orders:  { $sum: 1 },
@@ -507,7 +484,6 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
         ])
       : Promise.resolve([]),
 
-    // Summary stats (loại cancelled + cancel_requested)
     Order.aggregate([
       { $match: baseMatch },
       { $group: {
@@ -518,13 +494,11 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
       }},
     ]),
 
-    // By status breakdown (tất cả trạng thái, để admin thấy đủ)
     Order.aggregate([
       { $match: byStatusMatch },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
 
-    // Product sales (loại cancelled + cancel_requested) — gom cả variant-level
     Order.aggregate([
       { $match: baseMatch },
       { $unwind: "$items" },
@@ -534,7 +508,6 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
         thumbnail:    { $first: "$items.thumbnail" },
         totalQty:     { $sum: "$items.quantity" },
         totalRevenue: { $sum: { $multiply: ["$items.price", "$items.quantity"] } },
-        // Gom từng dòng bán để tổng hợp variant
         variantSales: { $push: {
           color:   "$items.color",
           storage: "$items.storage",
@@ -545,7 +518,6 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
       { $sort: { totalQty: -1 } },
     ]),
 
-    // Today quick stats: dùng startOfDayVN() thay vì UTC midnight
     Order.aggregate([
       { $match: {
         createdAt: { $gte: todayStart },
@@ -553,9 +525,35 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
       }},
       { $group: { _id: null, revenue: { $sum: "$total" }, orders: { $sum: 1 } } },
     ]),
+
+    Order.aggregate([
+      { $match: baseMatch },
+      { $unwind: "$items" },
+      { $lookup: {
+          from: "products",
+          localField: "items.product",
+          foreignField: "_id",
+          as: "prod",
+      }},
+      { $unwind: { path: "$prod", preserveNullAndEmptyArrays: false } },
+      { $lookup: {
+          from: "brands",
+          localField: "prod.brand",
+          foreignField: "_id",
+          as: "brand",
+      }},
+      { $unwind: { path: "$brand", preserveNullAndEmptyArrays: true } },
+      { $group: {
+          _id:      { $ifNull: ["$brand._id", null] },
+          name:     { $first: { $ifNull: ["$brand.name", "Không rõ"] } },
+          logoUrl:  { $first: "$brand.logoUrl" },
+          revenue:  { $sum: { $multiply: ["$items.price", "$items.quantity"] } },
+          qty:      { $sum: "$items.quantity" },
+      }},
+      { $sort: { revenue: -1 } },
+    ]),
   ]);
 
-  // Merge variantSales: group by color+storage per product
   const mergeVariants = (arr = []) => {
     const map = {};
     for (const v of arr) {
@@ -567,13 +565,11 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
     return Object.values(map).sort((a, b) => b.qty - a.qty);
   };
 
-  // Thêm variantBreakdown vào từng sản phẩm đã bán
   const productSalesWithVariants = productSales.map(p => ({
     ...p,
     variantBreakdown: mergeVariants(p.variantSales),
   }));
 
-  // Enrich with rating/review for scoring
   const productIds = productSales.map(p => p._id).filter(Boolean);
   const productDetails = productIds.length
     ? await Product.find({ _id: { $in: productIds } }, { avgRating: 1, reviewCount: 1 })
@@ -583,7 +579,6 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
   const featuredProducts = [...scoredProducts].sort((a, b) => b.featuredScore - a.featuredScore).slice(0, 10);
   const topProducts      = productSalesWithVariants.slice(0, 5);
 
-  // bottomProducts: tính cả sản phẩm published chưa bán trong kỳ
   const salesMap = new Map(productSalesWithVariants.map(p => [String(p._id), p]));
   const allPublished = await Product.find({ status: "published" }, { name: 1, thumbnail: 1 }).lean();
   const allWithSales = allPublished.map(p => {
@@ -601,17 +596,18 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
     summary: summary[0] || { totalRevenue: 0, totalOrders: 0, avgOrderValue: 0 },
     todayStats: todayStats[0] || { revenue: 0, orders: 0 },
     byStatus,
+    byBrand,
     topProducts,
     bottomProducts,
     featuredProducts,
   });
 });
 
+// Lấy danh sách phân trang các đơn hàng tạo ra doanh thu trong một khoảng thời gian được chỉ định rõ ràng
 export const getRevenueDetail = asyncHandler(async (req, res) => {
   const { from, to, page = 1, limit = 50 } = req.query;
   if (!from || !to) return res.status(400).json({ message: "Thiếu from/to" });
 
-  // from/to có thể là YYYY-MM-DD (từ date picker) hoặc ISO string (từ chart click)
   const fromDate = parseFlexDate(from, false);
   const toDate   = parseFlexDate(to,   true);
 
@@ -619,7 +615,6 @@ export const getRevenueDetail = asyncHandler(async (req, res) => {
     Order,
     {
       createdAt: { $gte: fromDate, $lte: toDate },
-      // Loại cả cancelled và cancel_requested khỏi detail doanh thu
       status: { $nin: REVENUE_EXCLUDE_STATUSES },
     },
     {
@@ -632,6 +627,7 @@ export const getRevenueDetail = asyncHandler(async (req, res) => {
   return res.json({ orders, total, page: Number(page), totalPages });
 });
 
+// Phân tích lịch sử mua sắm trong vòng 6 tháng gần nhất để gợi ý danh sách sản phẩm cá nhân hóa phù hợp cho người dùng
 export const getUserRecommendations = asyncHandler(async (req, res) => {
   const userId = req.user._id;
   const sixMonthsAgo = new Date();
@@ -655,7 +651,6 @@ export const getUserRecommendations = asyncHandler(async (req, res) => {
     }
   }
 
-  // Get brands of bought products
   const boughtBrands = new Set();
   if (boughtProductIds.size) {
     const boughtProds = await Product.find(
@@ -669,7 +664,6 @@ export const getUserRecommendations = asyncHandler(async (req, res) => {
   const priceLow  = avgPrice * 0.60;
   const priceHigh = avgPrice * 1.40;
 
-  // Fallback: no history → return popular products
   if (!boughtBrands.size && avgPrice === 0) {
     const fallback = await Product.find({ status: "published" })
       .sort({ avgRating: -1, reviewCount: -1 })
@@ -703,7 +697,7 @@ export const getUserRecommendations = asyncHandler(async (req, res) => {
     const reviewNorm = ((p.reviewCount ?? 0) / maxReviews) * 100;
 
     const recScore   = ratingNorm * 0.40 + reviewNorm * 0.20
-                     + (inBrand ? 25 : 0) + (inRange ? 15 : 0);
+                       + (inBrand ? 25 : 0) + (inRange ? 15 : 0);
 
     return { ...p.toObject(), _recScore: Math.round(recScore * 100) / 100 };
   }).sort((a, b) => b._recScore - a._recScore).slice(0, 8);

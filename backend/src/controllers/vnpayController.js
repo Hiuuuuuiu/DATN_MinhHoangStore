@@ -1,8 +1,4 @@
 // @ts-nocheck
-/**
- * VNPay Sandbox Controller — viết theo đúng code mẫu chính thức VNPay Node.js
- * Ref: https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html
- */
 import crypto from "crypto";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
@@ -12,8 +8,7 @@ import PendingVnpayPayment from "../models/PendingVnpayPayment.js";
 import { sendOrderConfirmationEmail } from "../libs/email.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
+// Sắp xếp các thuộc tính của một đối tượng theo thứ tự bảng chữ cái của key để chuẩn hóa dữ liệu đầu vào
 function sortObject(obj) {
   const sorted = {};
   const keys   = Object.keys(obj).sort();
@@ -21,6 +16,7 @@ function sortObject(obj) {
   return sorted;
 }
 
+// Chuyển đổi một đối tượng Date thành chuỗi định dạng thời gian dạng YYYYMMDDHHmmss theo chuẩn yêu cầu của VNPay
 function formatDate(date) {
   const pad = (n) => String(n).padStart(2, "0");
   return (
@@ -33,33 +29,29 @@ function formatDate(date) {
   );
 }
 
+// Chuyển đổi một đối tượng chứa các tham số thành một chuỗi Query String đã được mã hóa URL
 function buildQueryString(params) {
   return Object.entries(params)
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join("&");
 }
 
-// buildSignData và buildQueryString có cùng encoding — dùng chung một hàm
 const buildSignData = buildQueryString;
 
+// Tạo mã băm bảo mật HMAC-SHA512 từ chuỗi dữ liệu đầu vào bằng một khóa bí mật được cung cấp
 function signHmac(data, secret) {
   return crypto.createHmac("sha512", secret)
     .update(Buffer.from(data, "utf-8"))
     .digest("hex");
 }
 
-/**
- * FIX: So sánh hash KHÔNG phân biệt hoa/thường.
- * VNPay sandbox đôi khi trả về vnp_SecureHash dạng UPPERCASE,
- * trong khi crypto.digest('hex') luôn trả về lowercase.
- * Nếu so sánh strict (===) thì sẽ luôn FAIL dù secretKey đúng.
- */
+// Thực hiện so sánh hai chuỗi mã băm bảo mật mà không phân biệt chữ hoa hay chữ thường để tránh lỗi xác thực
 function hashEqual(a, b) {
   if (!a || !b) return false;
   return a.toLowerCase() === b.toLowerCase();
 }
 
-// ── Tạo Order sau thanh toán thành công (idempotent) ─────────────────────────
+// Tạo đơn hàng chính thức từ dữ liệu tạm, trừ số lượng tồn kho của biến thể sản phẩm, xóa giỏ hàng và cập nhật mã giảm giá
 async function createConfirmedOrder(pending, transactionNo) {
   const existing = await Order.findOne({ paymentRef: transactionNo });
   if (existing) return existing;
@@ -95,7 +87,7 @@ async function createConfirmedOrder(pending, transactionNo) {
   return order;
 }
 
-// ── Create payment URL ────────────────────────────────────────────────────────
+// Tiếp nhận thông tin đơn hàng, lưu bản ghi thanh toán tạm thời, thiết lập các tham số và khởi tạo đường dẫn thanh toán VNPay
 export const createVnpayUrl = asyncHandler(async (req, res) => {
   const {
     amount,
@@ -136,8 +128,6 @@ export const createVnpayUrl = asyncHandler(async (req, res) => {
   });
 
   const vnpAmount = String(Math.round(amount) * 100);
-  // VNPay yêu cầu OrderInfo không có ký tự đặc biệt/dấu cách
-  // để tránh sai lệch khi encode/decode giữa các bước
   const orderInfo = `ThanhToanDonHang_${txnRef}`;
   const ipAddr = (req.ip || "127.0.0.1")
     .replace("::ffff:", "")
@@ -171,7 +161,7 @@ export const createVnpayUrl = asyncHandler(async (req, res) => {
   return res.json({ paymentUrl, txnRef });
 });
 
-// ── IPN — VNPay server gọi backend ───────────────────────────────────────────
+// Tiếp nhận và xác thực chữ ký cuộc gọi tự động (IPN) từ máy chủ VNPay để cập nhật trạng thái đơn hàng một cách an toàn
 export const vnpayIPN = asyncHandler(async (req, res) => {
   const secretKey = (process.env.VNPAY_HASH_SECRET || "").trim();
   let vnpParams   = { ...req.query };
@@ -225,7 +215,7 @@ export const vnpayIPN = asyncHandler(async (req, res) => {
   }
 });
 
-// ── Return URL — FE gọi để verify ────────────────────────────────────────────
+// Xử lý và đối soát kết quả phản hồi của VNPay gửi về qua URL chuyển hướng trên trình duyệt (Front-end) để xác nhận đơn hàng thành công hay thất bại
 export const vnpayReturn = asyncHandler(async (req, res) => {
   const secretKey = (process.env.VNPAY_HASH_SECRET || "").trim();
 

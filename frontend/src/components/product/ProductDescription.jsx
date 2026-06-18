@@ -1,20 +1,3 @@
-/**
- * ProductDescription – layout tối kiểu Apple product page.
- *
- * Mỗi "block" trong DB là một trong:
- *   - { type: "heading", content }
- *   - { type: "image",   content: url, alt?, caption? }
- *   - { type: "paragraph", content }
- *
- * Logic gom tile:
- *   1. Heading + Image(s) ngay sau → 1 tile (dark card: ảnh + text neon)
- *   2. Heading + Paragraph         → 1 tile (dark card: text only)
- *   3. Heading standalone          → 1 tile
- *   4. Image standalone            → 1 tile (ảnh full)
- *   5. Paragraph standalone        → 1 tile
- *
- * Layout grid: 2 tile / hàng. Tile cuối lẻ → full row (col-span-2).
- */
 
 const DARK_BG = "#000";
 

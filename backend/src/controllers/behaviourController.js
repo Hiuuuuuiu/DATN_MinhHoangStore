@@ -5,7 +5,7 @@ import Cart from "../models/Cart.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { getActiveCouponMap } from "../utils/couponMap.js";
 
-// ── attachCoupons helper ──────────────────────────────────────────────────────
+// Đính kèm danh sách các mã giảm giá đang hoạt động vào từng sản phẩm tương ứng
 async function attachCoupons(products) {
   if (!products.length) return products;
   const ids = products.map((p) => p._id ?? p.id);
@@ -18,9 +18,7 @@ async function attachCoupons(products) {
   });
 }
 
-// ─── Track event ──────────────────────────────────────────────────────────────
-// POST /api/behaviour/track
-// Body: { productId, eventType: "view"|"cart", variantId?, meta? }
+// Ghi nhận và lưu trữ sự kiện tương tác của người dùng với sản phẩm có kiểm tra trùng lặp
 export const trackEvent = asyncHandler(async (req, res) => {
   const { productId, eventType, variantId, meta } = req.body;
 
@@ -28,7 +26,6 @@ export const trackEvent = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Invalid payload" });
   }
 
-  // Fetch product snapshot (fail silently if product gone)
   const product = await Product.findById(productId, "name brand thumbnail variants").lean();
   const snapshot = product ? {
     name:      product.name,
@@ -39,7 +36,6 @@ export const trackEvent = asyncHandler(async (req, res) => {
       : 0,
   } : {};
 
-  // For "view" events: deduplicate within 30 min to avoid spam on page reload
   if (eventType === "view") {
     const cutoff = new Date(Date.now() - 30 * 60 * 1000);
     const recent = await UserBehaviour.exists({
@@ -63,19 +59,17 @@ export const trackEvent = asyncHandler(async (req, res) => {
   return res.json({ ok: true });
 });
 
-// ─── Has activity check ───────────────────────────────────────────────────────
-// GET /api/behaviour/has-activity
+// Kiểm tra xem người dùng hiện tại đã từng có bất kỳ hoạt động tương tác nào lưu trong hệ thống chưa
 export const hasActivity = asyncHandler(async (req, res) => {
   const exists = await UserBehaviour.exists({ user: req.user._id });
   return res.json({ hasActivity: !!exists });
 });
 
-//
+// Phân tích hành vi cá nhân để tính điểm và gợi ý danh sách sản phẩm phù hợp cho người dùng đã đăng nhập
 export const getRecommendations = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const since  = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000); // 90 days
+  const since  = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
 
-  // ── 1. Collect all signals ──────────────────────────────────────────────
   const [behaviourEvents, cartDoc, purchasedOrders] = await Promise.all([
     UserBehaviour.find({ user: userId, createdAt: { $gte: since } })
       .select("product eventType productSnapshot createdAt")
@@ -91,7 +85,6 @@ export const getRecommendations = asyncHandler(async (req, res) => {
     }).select("items").lean(),
   ]);
 
-  // ── 2. Build signal map ─────────────────────────────────────────────────
   const productSignals = new Map();
   const now = Date.now();
 
@@ -129,7 +122,6 @@ export const getRecommendations = asyncHandler(async (req, res) => {
     });
   });
 
-  // ── 3. Build user profile ───────────────────────────────────────────────
   const purchasedProductIds = new Set(
     purchasedOrders.flatMap(o => o.items.map(i => i.product?.toString()))
   );
@@ -159,7 +151,6 @@ export const getRecommendations = asyncHandler(async (req, res) => {
   const priceLow  = avgPrice * 0.55;
   const priceHigh = avgPrice * 1.55;
 
-  // If no signals at all → fallback to popular
   if (productSignals.size === 0 && !cartDoc?.items?.length) {
     const fallback = await Product.find({ status: "published" })
       .sort({ avgRating: -1, reviewCount: -1 })
@@ -171,7 +162,6 @@ export const getRecommendations = asyncHandler(async (req, res) => {
     return res.json({ recommendations: fallbackWithCoupons, basis: "popular", signals: {} });
   }
 
-  // ── 4. Find candidates ──────────────────────────────────────────────────
   const excludeIds = [...purchasedProductIds].filter(Boolean);
 
   const orConds = [];
@@ -190,7 +180,6 @@ export const getRecommendations = asyncHandler(async (req, res) => {
     .populate("brand", "name logoUrl")
     .lean();
 
-  // ── 5. Score candidates ─────────────────────────────────────────────────
   const maxReviews = Math.max(...candidates.map(p => p.reviewCount ?? 0), 1);
 
   const scored = candidates.map(p => {
@@ -251,9 +240,7 @@ export const getRecommendations = asyncHandler(async (req, res) => {
   });
 });
 
-// ─── Public recommendations (guest) ─────────────────────────────────────────
-// GET /api/behaviour/recommendations/public
-// Không cần auth — trả về sản phẩm phổ biến nhất (rating + review count)
+// Lấy danh sách sản phẩm gợi ý phổ biến dành cho khách vãng lai chưa xác thực tài khoản
 export const getPublicRecommendations = asyncHandler(async (req, res) => {
   const products = await Product.find({ status: "published" })
     .sort({ avgRating: -1, reviewCount: -1 })

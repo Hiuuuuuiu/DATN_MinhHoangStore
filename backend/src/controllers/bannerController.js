@@ -3,6 +3,7 @@ import cloudinary from "../libs/cloudinary.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { paginate } from "../utils/paginate.js";
 
+// Lấy danh sách các banner có áp dụng bộ lọc điều kiện và phân trang
 export const getBanners = asyncHandler(async (req, res) => {
   const {
     includeInactive,
@@ -17,7 +18,6 @@ export const getBanners = asyncHandler(async (req, res) => {
   if (includeInactive !== "true") filter.isActive = true;
   if (position) filter.position = position;
 
-  // Date filter: lọc banner theo khoảng ngày startDate
   if (dateFrom || dateTo) {
     const dateFilter = {};
     if (dateFrom) dateFilter.$gte = new Date(dateFrom);
@@ -36,12 +36,14 @@ export const getBanners = asyncHandler(async (req, res) => {
   return res.json({ banners, total, page: Number(page), totalPages });
 });
 
+// Lấy thông tin chi tiết của một banner cụ thể thông qua ID
 export const getBannerById = asyncHandler(async (req, res) => {
   const banner = await Banner.findById(req.params.id);
   if (!banner) return res.status(404).json({ message: "Không tìm thấy banner" });
   return res.json(banner);
 });
 
+// Tạo mới một banner vào cơ sở dữ liệu với các thông tin được cung cấp
 export const createBanner = asyncHandler(async (req, res) => {
   const {
     title, subtitle, imageUrl, imageId,
@@ -58,14 +60,14 @@ export const createBanner = asyncHandler(async (req, res) => {
   return res.status(201).json({ message: "Tạo banner thành công", banner });
 });
 
+// Cập nhật thông tin banner theo ID và tự động dọn dẹp ảnh cũ trên Cloudinary nếu có thay đổi
 export const updateBanner = asyncHandler(async (req, res) => {
   const {
     title, subtitle, imageUrl, imageId,
     linkUrl, linkLabel, position, isActive, sortOrder, startDate, endDate,
-    oldImageId, // client gửi kèm imageId cũ nếu đổi ảnh
+    oldImageId,
   } = req.body;
 
-  // Xoá ảnh cũ trên Cloudinary nếu đổi sang ảnh mới
   if (oldImageId && imageId && oldImageId !== imageId) {
     try {
       await cloudinary.uploader.destroy(oldImageId);

@@ -7,6 +7,7 @@ import { ORDER_STATUS_LABEL, PAYMENT_METHOD_LABEL } from "../utils/orderStatus.j
 const statusLabel  = ORDER_STATUS_LABEL;
 const paymentLabel = PAYMENT_METHOD_LABEL;
 
+// Định dạng kiểu chữ, màu nền, căn lề và chiều cao cho dòng tiêu đề đầu tiên của bảng tính Excel
 function styleHeader(sheet, color = "6D28D9") {
   sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: `FF${color}` } };
@@ -14,19 +15,15 @@ function styleHeader(sheet, color = "6D28D9") {
   sheet.getRow(1).height = 20;
 }
 
-// YYYY-MM-DD theo giờ VN
+// Chuyển đổi đối tượng thời gian thành chuỗi ngày tháng định dạng YYYY-MM-DD theo múi giờ Việt Nam
 function toVNDateStr(date) {
   return new Date(date.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/**
- * Resolve filter params → { from: Date|null, to: Date|null, label: string, fromStr: string, toStr: string }
- * label dạng "DD-MM-YYYY_den_DD-MM-YYYY" để hiển thị rõ khoảng thời gian trong tên file.
- */
+// Phân tích và chuyển đổi các tham số truy vấn thời gian thành mốc ngày giờ cụ thể cùng chuỗi ký tự hiển thị khoảng thời gian tương ứng
 function resolveDateRange(query) {
   const { period, from, to } = query;
 
-  // Helper: format Date → DD-MM-YYYY theo giờ VN
   const fmtVN = (d) => {
     const vn = new Date(d.getTime() + VN_OFFSET_MS);
     const dd = String(vn.getUTCDate()).padStart(2, "0");
@@ -49,14 +46,13 @@ function resolveDateRange(query) {
   if      (period === "7d")   start.setDate(start.getDate() - 7);
   else if (period === "30d")  start.setDate(start.getDate() - 30);
   else if (period === "year") start.setMonth(0, 1);
-  // "today" → start đã là đầu ngày VN
 
   const fromStr = fmtVN(start);
   const toStr   = fmtVN(now);
   return { from: start, to: now, fromStr, toStr, label: `${fromStr}_den_${toStr}` };
 }
 
-// ─── Export revenue ────────────────────────────────────────────────────────────
+// Tổng hợp dữ liệu tài chính rồi xuất tệp Excel báo cáo doanh thu chi tiết theo đơn hàng, theo ngày và bảng tổng kết
 export const exportRevenue = async (req, res) => {
   try {
     const { from, to, label } = resolveDateRange(req.query);
@@ -71,7 +67,6 @@ export const exportRevenue = async (req, res) => {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "MyShop Admin";
 
-    // ── Sheet 1: Danh sách đơn hàng ──────────────────────────────────────
     const sheet = workbook.addWorksheet("Đơn hàng");
     sheet.columns = [
       { header: "Mã đơn",      key: "orderCode",   width: 22 },
@@ -108,7 +103,6 @@ export const exportRevenue = async (req, res) => {
       sheet.getColumn(c).numFmt = '#,##0 "đ"';
     });
 
-    // Totals row
     const lastRow = orders.length + 2;
     sheet.getCell(`F${lastRow}`).value = { formula: `SUM(F2:F${orders.length + 1})` };
     sheet.getCell(`H${lastRow}`).value = { formula: `SUM(H2:H${orders.length + 1})` };
@@ -119,7 +113,6 @@ export const exportRevenue = async (req, res) => {
       cell.numFmt = '#,##0 "đ"';
     });
 
-    // ── Sheet 2: Tổng hợp theo ngày ──────────────────────────────────────
     const s2 = workbook.addWorksheet("Theo ngày");
     s2.columns = [
       { header: "Ngày",       key: "date",    width: 16 },
@@ -141,7 +134,6 @@ export const exportRevenue = async (req, res) => {
     });
     ["revenue","avg"].forEach(c => { s2.getColumn(c).numFmt = '#,##0 "đ"'; });
 
-    // ── Sheet 3: Tổng kết ─────────────────────────────────────────────────
     const s3 = workbook.addWorksheet("Tổng kết");
     styleHeader(s3, "DC2626");
     s3.columns = [
@@ -167,7 +159,7 @@ export const exportRevenue = async (req, res) => {
   }
 };
 
-// ─── Export products (top/bottom) ─────────────────────────────────────────────
+// Thống kê hiệu suất bán hàng rồi xuất tệp Excel danh sách các sản phẩm bán chạy nhất hoặc bán ít nhất trong khoảng thời gian lựa chọn
 export const exportProducts = async (req, res) => {
   try {
     const { type = "top", limit: lim = 50 } = req.query;
@@ -179,9 +171,7 @@ export const exportProducts = async (req, res) => {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "MyShop Admin";
 
-    // ── TOP: bán chạy nhất — có variant breakdown ─────────────────────────
     if (type === "top") {
-      // Aggregate: gom theo product, đồng thời gom variant-level sales
       const salesRaw = await Order.aggregate([
         { $match: matchStage },
         { $unwind: "$items" },
@@ -203,7 +193,6 @@ export const exportProducts = async (req, res) => {
         { $limit: Number(lim) },
       ]);
 
-      // Merge variants per product (group by color+storage)
       const mergeVariants = (arr) => {
         const map = {};
         for (const v of arr) {
@@ -232,14 +221,12 @@ export const exportProducts = async (req, res) => {
       salesRaw.forEach((p, i) => {
         const variants = mergeVariants(p.variants || []);
         if (variants.length === 0) {
-          // Sản phẩm không có thông tin variant
           sheet.addRow({
             rank: i + 1, name: p.name,
             totalQty: p.totalQty, totalRevenue: p.totalRevenue, orderCount: p.orderCount,
             color: "—", storage: "—", variantQty: p.totalQty, variantRev: p.totalRevenue,
           });
         } else {
-          // Dòng đầu: tổng sản phẩm + variant đầu tiên
           const first = variants[0];
           const firstRow = sheet.addRow({
             rank: i + 1, name: p.name,
@@ -249,7 +236,6 @@ export const exportProducts = async (req, res) => {
           });
           firstRow.font = { bold: false };
 
-          // Dòng tiếp theo: chỉ có variant (không lặp lại tên sản phẩm / tổng)
           for (let vi = 1; vi < variants.length; vi++) {
             const v = variants[vi];
             sheet.addRow({
@@ -262,12 +248,10 @@ export const exportProducts = async (req, res) => {
         }
       });
 
-      // Format tiền
       ["totalRevenue", "variantRev"].forEach(c => {
         sheet.getColumn(c).numFmt = '#,##0 "đ"';
       });
 
-      // Tô màu xen kẽ theo nhóm sản phẩm để dễ đọc
       let rowIdx = 2;
       salesRaw.forEach((p, i) => {
         const varCount = Math.max((mergeVariants(p.variants || [])).length, 1);
@@ -280,12 +264,9 @@ export const exportProducts = async (req, res) => {
       });
     }
 
-    // ── BOTTOM: bán ít nhất — tính cả sản phẩm chưa bán ─────────────────
     if (type === "bottom") {
-      // 1. Lấy tất cả sản phẩm published từ Product collection
       const allProducts = await Product.find({ status: "published" }, { name: 1, thumbnail: 1, variants: 1 }).lean();
 
-      // 2. Lấy sales của các sản phẩm đã bán trong kỳ
       const salesRaw = await Order.aggregate([
         { $match: matchStage },
         { $unwind: "$items" },
@@ -300,7 +281,6 @@ export const exportProducts = async (req, res) => {
 
       const salesMap = new Map(salesRaw.map(s => [String(s._id), s]));
 
-      // 3. Merge: sản phẩm chưa bán có totalQty = 0
       const merged = allProducts.map(p => {
         const sale = salesMap.get(String(p._id));
         return {
@@ -312,7 +292,6 @@ export const exportProducts = async (req, res) => {
         };
       });
 
-      // 4. Sort tăng dần (bán ít → bán nhiều), lấy top N
       merged.sort((a, b) => a.totalQty - b.totalQty);
       const result = merged.slice(0, Number(lim));
 

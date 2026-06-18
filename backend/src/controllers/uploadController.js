@@ -1,7 +1,6 @@
 import cloudinary from "../libs/cloudinary.js";
 
-// Upload 1 ảnh (base64 hoặc URL) lên Cloudinary
-// Body: { data: "data:image/...;base64,...", folder?: "products"|"brands"|"variants" }
+// Tiếp nhận dữ liệu ảnh dạng chuỗi (base64 hoặc URL) để tải lên thư mục lưu trữ trên hệ thống Cloudinary
 export const uploadImage = async (req, res) => {
   try {
     const { data, folder = "phone-shop" } = req.body;
@@ -22,7 +21,7 @@ export const uploadImage = async (req, res) => {
   }
 };
 
-// Xoá ảnh khỏi Cloudinary theo publicId
+// Thực hiện định danh và gỡ bỏ hoàn toàn một tệp tin hình ảnh khỏi Cloudinary thông qua định danh publicId
 export const deleteImage = async (req, res) => {
   try {
     const { publicId } = req.body;

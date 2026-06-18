@@ -1,18 +1,8 @@
-/**
- * emailOtpController.js
- *
- * Xác thực Gmail bằng OTP 6 số khi đặt hàng.
- * Áp dụng cho tài khoản KHÔNG đăng nhập bằng Google (authProvider === "local").
- *
- * Flow:
- *  1. POST /api/email-otp/send   → tạo OTP 6 số, lưu hash vào User, gửi email
- *  2. POST /api/email-otp/verify → so sánh OTP, xóa OTP sau khi xác thực thành công
- */
 import crypto from "crypto";
 import nodemailer from "nodemailer";
 import User from "../models/User.js";
 
-// ─── Tạo transporter Gmail (gọi runtime để env đã load xong) ──────────────────
+// Khởi tạo đối tượng truyền tải email sử dụng cấu hình dịch vụ Gmail từ biến môi trường
 function getTransporter() {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
@@ -25,13 +15,15 @@ function getTransporter() {
   });
 }
 
+// Định nghĩa thông tin định danh và địa chỉ email của người gửi
 const FROM = () => `"MojiStore" <${process.env.GMAIL_USER}>`;
 
+// Mã hóa chuỗi ký tự OTP bằng thuật toán SHA-256 để bảo mật thông tin lưu trữ
 function hashOtp(otp) {
   return crypto.createHash("sha256").update(String(otp)).digest("hex");
 }
 
-// ─── POST /api/email-otp/send ─────────────────────────────────────────────────
+// Tạo mã OTP ngẫu nhiên kèm thời gian hết hạn, lưu bản mã hóa vào tài khoản người dùng và gửi qua email để xác thực
 export const sendEmailOtp = async (req, res) => {
   try {
     const user = req.user;
@@ -41,7 +33,7 @@ export const sendEmailOtp = async (req, res) => {
     }
 
     const otp     = String(Math.floor(100000 + Math.random() * 900000));
-    const expires = new Date(Date.now() + 10 * 60 * 1000); // 10 phút
+    const expires = new Date(Date.now() + 10 * 60 * 1000);
 
     await User.findByIdAndUpdate(user._id, {
       checkoutOtp:        hashOtp(otp),
@@ -84,7 +76,7 @@ export const sendEmailOtp = async (req, res) => {
   }
 };
 
-// ─── POST /api/email-otp/verify ───────────────────────────────────────────────
+// So sánh mã OTP người dùng nhập vào với bản mã hóa lưu trữ, xác minh thời hạn hiệu lực và dọn dẹp dữ liệu OTP sau khi thành công
 export const verifyEmailOtp = async (req, res) => {
   try {
     const { otp } = req.body;

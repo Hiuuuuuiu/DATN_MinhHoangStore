@@ -5,7 +5,7 @@ import crypto from "crypto";
 import Session from "../models/Session.js";
 import nodemailer from "nodemailer";
 
-// ─── Nodemailer Gmail transporter (gọi runtime để env đã load xong) ────────────
+// Khởi tạo và cấu hình bộ gửi mail Nodemailer sử dụng dịch vụ Gmail
 function getTransporter() {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
@@ -19,7 +19,7 @@ const MAIL_FROM = () => `"MojiStore" <${process.env.GMAIL_USER}>`;
 const ACCESS_TOKEN_TTL    = "30m";
 const REFRESH_TOKEN_TTL   = 14 * 24 * 60 * 60 * 1000; // 14 ngày ms
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// Tạo phiên đăng nhập mới, cấp Access Token và lưu Refresh Token vào Database lẫn Cookie
 async function createSession(userId, res) {
   const accessToken  = jwt.sign(
     { userId },
@@ -41,11 +41,12 @@ async function createSession(userId, res) {
   return accessToken;
 }
 
+// Mã hóa chuỗi OTP bằng thuật toán SHA-256 để bảo mật trước khi lưu vào DB
 function hashOtp(otp) {
   return crypto.createHash("sha256").update(String(otp)).digest("hex");
 }
 
-// ── signUp ─────────────────────────────────────────────────────────────────────
+// Đăng ký tài khoản người dùng mới theo phương thức cục bộ (local)
 export const signUp = async (req, res) => {
   try {
     const { username, password, email, firstName, lastName } = req.body;
@@ -72,7 +73,7 @@ export const signUp = async (req, res) => {
   }
 };
 
-// ── signIn ─────────────────────────────────────────────────────────────────────
+// Đăng nhập người dùng bằng tài khoản và mật khẩu cục bộ (local)
 export const signIn = async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -97,7 +98,7 @@ export const signIn = async (req, res) => {
   }
 };
 
-// ── Google Sign-In ─────────────────────────────────────────────────────────────
+// Đăng nhập hoặc tạo mới tài khoản tự động thông qua xác thực bên thứ ba Google
 export const googleSignIn = async (req, res) => {
   try {
     const { googleId, email, displayName, avatarUrl, username } = req.body;
@@ -137,7 +138,7 @@ export const googleSignIn = async (req, res) => {
   }
 };
 
-// ── Verify Password (dùng cho xem username) ────────────────────────────────────
+// Xác minh mật khẩu hiện tại của người dùng đang đăng nhập
 export const verifyPassword = async (req, res) => {
   try {
     const { password } = req.body;
@@ -157,10 +158,7 @@ export const verifyPassword = async (req, res) => {
   }
 };
 
-// ── sendChangeEmailOtp ─────────────────────────────────────────────────────────
-// POST /api/auth/send-change-email-otp
-// Gửi OTP 6 số đến EMAIL MỚI mà user muốn đổi sang.
-// Chỉ dành cho tài khoản local (không phải Google).
+// Tạo mã OTP đổi email mới và gửi thư xác nhận qua email đó cho người dùng
 export const sendChangeEmailOtp = async (req, res) => {
   try {
     const user = req.user;
@@ -228,9 +226,7 @@ export const sendChangeEmailOtp = async (req, res) => {
   }
 };
 
-// ── changeEmail ────────────────────────────────────────────────────────────────
-// POST /api/auth/change-email
-// Xác thực OTP → đổi email thật sự.
+// Kiểm tra mã OTP và tiến hành cập nhật địa chỉ email chính thức cho người dùng
 export const changeEmail = async (req, res) => {
   try {
     const { otp } = req.body;
@@ -256,7 +252,6 @@ export const changeEmail = async (req, res) => {
       return res.status(400).json({ message: "Mã OTP không đúng" });
     }
 
-    // Kiểm tra lần cuối tránh race condition
     const conflict = await User.findOne({ email: user.pendingEmail, _id: { $ne: user._id } });
     if (conflict) {
       await User.findByIdAndUpdate(user._id, {
@@ -283,7 +278,7 @@ export const changeEmail = async (req, res) => {
   }
 };
 
-// ── signOut ────────────────────────────────────────────────────────────────────
+// Đăng xuất người dùng bằng cách xóa Refresh Token khỏi DB và xóa Cookie phía Client
 export const signOut = async (req, res) => {
   try {
     const token = req.cookies?.refreshToken;
@@ -298,7 +293,7 @@ export const signOut = async (req, res) => {
   }
 };
 
-// ── refreshToken ───────────────────────────────────────────────────────────────
+// Kiểm tra Refresh Token hợp lệ để cấp lại mã Access Token mới cho Client
 export const refreshToken = async (req, res) => {
   try {
     const token = req.cookies?.refreshToken;

@@ -1,17 +1,4 @@
-/**
- * QuantityInput — Shared component dùng chung ở mọi nơi:
- *   - CartModal (giỏ hàng logged-in)
- *   - GuestCartDrawer (giỏ hàng guest)
- *   - ProductDetailPage (trang chi tiết sản phẩm)
- *
- * Props:
- *   value      {number}   - Số lượng hiện tại
- *   onChange   {function} - Callback(newQty, isOverStock)
- *              isOverStock chỉ được truyền khi có `max` và vượt quá
- *   max        {number}   - Tồn kho tối đa (optional)
- *   isUpdating {boolean}  - Đang loading API (optional, dùng ở Cart)
- *   size       {'sm'|'md'} - 'sm' cho cart items, 'md' cho trang chi tiết
- */
+
 import { useState, useEffect, useRef } from "react";
 
 export function QuantityInput({ value, onChange, max, isUpdating = false, size = "sm" }) {

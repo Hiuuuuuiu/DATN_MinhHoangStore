@@ -1,13 +1,4 @@
-/**
- * ChangeEmailModal.jsx
- *
- * Đổi email cho tài khoản local (không phải Google).
- * Flow:
- *  1. User nhập email mới → POST /api/auth/send-change-email-otp
- *     → OTP 6 số gửi đến email MỚI, lưu pendingEmail vào DB
- *  2. User nhập OTP → POST /api/auth/change-email
- *     → Email được cập nhật, fetchMe() reload user
- */
+
 import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Loader2, Mail, ShieldCheck, ArrowLeft } from "lucide-react";

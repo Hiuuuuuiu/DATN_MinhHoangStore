@@ -8,11 +8,10 @@ import { paginate } from "../utils/paginate.js";
 import { productsIndex, toMeiliDoc } from "../libs/meili.js";
 import { getActiveCouponMap } from "../utils/couponMap.js";
 
-// ─── Meili sync helpers (fire-and-forget, không block response) ───────────────
+// Đồng bộ hoặc cập nhật thông tin dữ liệu sản phẩm cùng mã giảm giá đang hoạt động lên công cụ tìm kiếm Meilisearch
 async function meiliUpsert(product) {
   try {
     const productId = product._id ?? product.id;
-    // Lấy activeCoupons để đồng bộ giá đúng vào Meilisearch
     const couponMap = await getActiveCouponMap([productId]);
     const coupons   = couponMap[productId.toString()] || [];
     await productsIndex().addDocuments([toMeiliDoc(product, coupons)], { primaryKey: "id" });
@@ -20,18 +19,21 @@ async function meiliUpsert(product) {
     console.warn("[Meili] upsert failed:", e.message);
   }
 }
+
+// Xóa bỏ dữ liệu index của một sản phẩm cụ thể khỏi hệ thống tìm kiếm Meilisearch theo ID
 function meiliDelete(productId) {
   productsIndex().deleteDocument(productId.toString())
     .catch((e) => console.warn("[Meili] delete failed:", e.message));
 }
 
-// ─── Cloudinary helpers ───────────────────────────────────────────────────────
+// Thực hiện xóa một tệp tin hình ảnh một cách an toàn trên Cloudinary dựa vào Public ID được cung cấp
 async function safeDestroy(publicId) {
   if (!publicId) return;
   try { await cloudinary.uploader.destroy(publicId); }
   catch (err) { console.warn("[Cloudinary] safeDestroy failed:", publicId, err.message); }
 }
 
+// Gom tất cả các Public ID của hình ảnh thuộc về sản phẩm từ ảnh đại diện, bộ sưu tập, biến thể đến bài viết mô tả
 function collectProductPublicIds(product) {
   const ids = [];
   if (product.thumbnailId) ids.push(product.thumbnailId);
@@ -45,7 +47,6 @@ function collectProductPublicIds(product) {
   return ids;
 }
 
-// ─── Shared helpers ───────────────────────────────────────────────────────────
 const SORT_MAP = {
   newest:     { createdAt: -1 },
   oldest:     { createdAt: 1 },
@@ -54,11 +55,13 @@ const SORT_MAP = {
   rating:     { avgRating: -1 },
 };
 
+// Tìm kiếm các thương hiệu theo tên để lấy ra danh sách các ObjectId tương ứng của chúng
 async function brandIdsFromSearch(search) {
   const brands = await Brand.find({ name: { $regex: search, $options: "i" } }).select("_id");
   return brands.map((b) => b._id);
 }
 
+// Xây dựng điều kiện bộ lọc tìm kiếm MongoDB theo tên sản phẩm hoặc theo danh sách ID thương hiệu tìm được
 async function buildSearchFilter(search) {
   const brandIds = await brandIdsFromSearch(search);
   return {
@@ -69,6 +72,7 @@ async function buildSearchFilter(search) {
   };
 }
 
+// Khởi tạo đối tượng bộ lọc khoảng giá dựa trên giá trị tối thiểu và tối đa được truyền vào
 function buildPriceFilter(minPrice, maxPrice) {
   if (!minPrice && !maxPrice) return null;
   const f = {};
@@ -77,8 +81,7 @@ function buildPriceFilter(minPrice, maxPrice) {
   return f;
 }
 
-
-/** Gắn activeCoupons vào mảng product (dùng chung cho mọi endpoint public) */
+// Tra cứu và tích hợp danh sách các mã giảm giá đang có hiệu lực vào từng sản phẩm tương ứng trong danh sách
 async function attachCoupons(products) {
   if (!products.length) return products;
   const ids = products.map((p) => p._id ?? p.id);
@@ -86,7 +89,6 @@ async function attachCoupons(products) {
   return products.map((p) => {
     const key = (p._id ?? p.id).toString();
     const activeCoupons = couponMap[key] || [];
-    // Hỗ trợ cả Mongoose doc (toObject) và plain object (aggregate)
     if (typeof p.toObject === "function") {
       return { ...p.toObject(), activeCoupons };
     }
@@ -94,12 +96,10 @@ async function attachCoupons(products) {
   });
 }
 
-// ─── PUBLIC ───────────────────────────────────────────────────────────────────
-
+// Lấy danh sách sản phẩm hiển thị phía Client hỗ trợ tìm kiếm, phân trang, phân loại nâng cao và lọc theo khuyến mãi
 export const getProducts = asyncHandler(async (req, res) => {
   const { page = 1, limit = 12, search, brand, minPrice, maxPrice, status = "published", sort = "newest", inStock, featured, onSale } = req.query;
 
-  // Nếu featured=true → sort theo featuredScore (avgRating * ln(reviewCount+1))
   if (featured === "true") {
     const matchFilter = { status };
     if (brand) {
@@ -147,7 +147,6 @@ export const getProducts = asyncHandler(async (req, res) => {
     let totalPages = Math.ceil(total / limitNum) || 1;
     let products   = await attachCoupons(docs);
 
-    // onSale filter: chỉ giữ sản phẩm có activeCoupons
     if (onSale === "true") {
       products  = products.filter((p) => (p.activeCoupons || []).length > 0);
       total     = products.length;
@@ -172,7 +171,6 @@ export const getProducts = asyncHandler(async (req, res) => {
     filter.$expr = { $gt: [{ $sum: "$variants.stock" }, 0] };
   }
 
-  // onSale: lọc ở DB — chỉ lấy sản phẩm có coupon đang active
   if (onSale === "true") {
     const now = new Date();
     const activeCoupons = await Coupon.find({
@@ -200,6 +198,7 @@ export const getProducts = asyncHandler(async (req, res) => {
   return res.json({ products: productsWithCoupons, total, page: Number(page), totalPages });
 });
 
+// Tìm kiếm và hiển thị thông tin chi tiết của một sản phẩm duy nhất dựa trên đường dẫn định danh dạng slug
 export const getProductBySlug = asyncHandler(async (req, res) => {
   const product = await Product.findOne({ slug: req.params.slug })
     .populate("brand", "name slug logoUrl country");
@@ -209,6 +208,7 @@ export const getProductBySlug = asyncHandler(async (req, res) => {
   return res.json(withCoupon);
 });
 
+// Lấy danh sách giới hạn các sản phẩm nổi bật được tính toán và sắp xếp tự động dựa trên số điểm đánh giá
 export const getFeaturedProducts = asyncHandler(async (req, res) => {
   const { limit = 10 } = req.query;
   const products = await Product.aggregate([
@@ -247,8 +247,7 @@ export const getFeaturedProducts = asyncHandler(async (req, res) => {
   return res.json({ products: productsWithCoupons });
 });
 
-// ─── ADMIN ────────────────────────────────────────────────────────────────────
-
+// Tìm kiếm, phân trang và liệt kê toàn bộ danh sách sản phẩm với các bộ lọc chi tiết dành cho trang quản trị hệ thống
 export const getAdminProducts = asyncHandler(async (req, res) => {
   const {
     page = 1, limit = 15,
@@ -266,7 +265,7 @@ export const getAdminProducts = asyncHandler(async (req, res) => {
   const priceFilter = buildPriceFilter(minPrice, maxPrice);
   if (priceFilter) filter["variants.price"] = priceFilter;
 
-  if (stock === "instock")    filter.$expr = { $gt: [{ $sum: "$variants.stock" }, 0] };
+  if (stock === "instock")     filter.$expr = { $gt: [{ $sum: "$variants.stock" }, 0] };
   else if (stock === "outofstock") filter.$expr = { $eq: [{ $sum: "$variants.stock" }, 0] };
 
   if (promotion === "yes" || promotion === "no") {
@@ -296,6 +295,7 @@ export const getAdminProducts = asyncHandler(async (req, res) => {
   return res.json({ products: productsWithCoupons, total, page: Number(page), totalPages });
 });
 
+// Tiếp nhận thông tin đầu vào, chuẩn hóa dữ liệu, sinh đường dẫn slug tự động để khởi tạo một sản phẩm mới trong cơ sở dữ liệu
 export const createProduct = asyncHandler(async (req, res) => {
   const { name, brand, description, status, specs, variants, thumbnail, thumbnailId, images, imageIds, tags, originType, regionCode } = req.body;
 
@@ -331,6 +331,7 @@ export const createProduct = asyncHandler(async (req, res) => {
   return res.status(201).json({ message: "Tạo sản phẩm thành công", product });
 });
 
+// Thay đổi thông tin sản phẩm hiện tại, tự động dọn dẹp các tệp hình ảnh cũ không còn sử dụng trên Cloudinary và cập nhật lại Meilisearch
 export const updateProduct = asyncHandler(async (req, res) => {
   const { name, description, originType, regionCode, ...rest } = req.body;
 
@@ -358,7 +359,6 @@ export const updateProduct = asyncHandler(async (req, res) => {
     .populate("brand", "name slug");
   if (!product) return res.status(404).json({ message: "Không tìm thấy sản phẩm" });
 
-  // ── Dọn Cloudinary ──────────────────────────────────────────────────────────
   if (existing.thumbnailId && product.thumbnailId && existing.thumbnailId !== product.thumbnailId) {
     await safeDestroy(existing.thumbnailId);
   }
@@ -366,7 +366,6 @@ export const updateProduct = asyncHandler(async (req, res) => {
     await safeDestroy(existing.thumbnailId);
   }
 
-  // Dọn ảnh gallery product bị xoá
   const oldGalleryIds = new Set((existing.imageIds || []).filter(Boolean));
   const newGalleryIds = new Set((product.imageIds || []).filter(Boolean));
   for (const pid of oldGalleryIds) {
@@ -401,6 +400,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
   return res.json({ message: "Cập nhật thành công", product });
 });
 
+// Xóa bỏ hoàn toàn một sản phẩm khỏi hệ thống cơ sở dữ liệu MongoDB, công cụ Meilisearch và toàn bộ ảnh lưu trữ trên Cloudinary
 export const deleteProduct = asyncHandler(async (req, res) => {
   const product = await Product.findByIdAndDelete(req.params.id);
   if (!product) return res.status(404).json({ message: "Không tìm thấy sản phẩm" });
