@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import {
   isCouponActive,
   isCouponApplicable,
@@ -197,6 +198,7 @@ export default function ApplyCouponPage() {
   const [removing, setRemoving] = useState(false);
   const [activeTab, setActiveTab] = useState("unused");
   const [selectedToRemove, setSelectedToRemove] = useState([]);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const debouncedSearch = useDebounce(search, 400);
 
@@ -288,10 +290,13 @@ export default function ApplyCouponPage() {
     else setSelectedToRemove(usedProducts.map(p => p._id));
   };
 
-  const handleRemove = async () => {
+  const handleRemove = () => {
     if (!selectedCoupon || selectedCoupon === "none") return toast.error("Vui lòng chọn mã giảm giá");
     if (selectedToRemove.length === 0) return toast.error("Vui lòng chọn sản phẩm cần bỏ mã");
-    if (!confirm(`Bỏ mã "${selectedCouponData?.code}" khỏi ${selectedToRemove.length} sản phẩm?`)) return;
+    setConfirmRemove(true);
+  };
+
+  const handleConfirmRemove = async () => {
     setRemoving(true);
     try {
       const remaining = [...alreadyAppliedIds].filter(id => !selectedToRemove.includes(id));
@@ -302,7 +307,10 @@ export default function ApplyCouponPage() {
       setSelectedToRemove([]);
     } catch (err) {
       toast.error(err.response?.data?.message || "Lỗi bỏ mã");
-    } finally { setRemoving(false); }
+    } finally {
+      setRemoving(false);
+      setConfirmRemove(false);
+    }
   };
 
   const handleApply = async () => {
@@ -574,6 +582,17 @@ export default function ApplyCouponPage() {
           )}
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmRemove}
+        onClose={() => setConfirmRemove(false)}
+        onConfirm={handleConfirmRemove}
+        title="Bỏ mã giảm giá"
+        description={`Bỏ mã "${selectedCouponData?.code}" khỏi ${selectedToRemove.length} sản phẩm đã chọn?`}
+        variant="danger"
+        confirmLabel="Bỏ mã"
+        loading={removing}
+      />
     </div>
   );
 }

@@ -13,7 +13,8 @@ import { ScoreInfoModal }     from "@/components/admin/dashboard/ScoreInfoModal"
 import { ProductDetailModal } from "@/components/admin/dashboard/ProductDetailModal";
 import { ChartDetailModal }   from "@/components/admin/dashboard/ChartDetailModal";
 import { RevenueDetailPage }  from "@/components/admin/dashboard/RevenueDetailPage";
-import { BrandPieChart }      from "@/components/admin/dashboard/BrandPieChart";
+import { BrandPieChart, BRAND_COLORS } from "@/components/admin/dashboard/BrandPieChart";
+import { BrandDetailModal }  from "@/components/admin/dashboard/BrandDetailModal";
 import {
   fmt, today, PERIODS, STATUS_LABEL, STATUS_VARIANT, STATUS_COLOR,
   periodToParams, downloadBlob,
@@ -33,6 +34,7 @@ export default function AdminDashboardPage() {
   // Modals
   const [chartModal,   setChartModal]   = useState({ open: false, date: null });
   const [productModal, setProductModal] = useState({ open: false, product: null });
+  const [brandModal,   setBrandModal]   = useState({ open: false, brand: null, colorIndex: 0 });
   const [scoreInfo,    setScoreInfo]    = useState(false);
 
   // Export loading states
@@ -73,6 +75,12 @@ export default function AdminDashboardPage() {
     } finally {
       setLoad(false);
     }
+  };
+
+  const handleBrandClick = (brand) => {
+    // Tìm color index từ byBrand array
+    const idx = byBrand.findIndex((b) => b.name === brand.name || b._id === brand._id);
+    setBrandModal({ open: true, brand, colorIndex: idx >= 0 ? idx : 0 });
   };
 
   const handleBarClick = (data) => {
@@ -220,7 +228,7 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* Brand Revenue Pie */}
-        <BrandPieChart data={byBrand} loading={loading} />
+        <BrandPieChart data={byBrand} loading={loading} onBrandClick={handleBrandClick} />
       </div>
 
       {/* ── Chart ── */}
@@ -238,6 +246,13 @@ export default function AdminDashboardPage() {
         onClose={() => setProductModal({ open: false, product: null })}
       />
       <ScoreInfoModal open={scoreInfo} onClose={() => setScoreInfo(false)} />
+      <BrandDetailModal
+        open={brandModal.open}
+        brand={brandModal.brand}
+        color={BRAND_COLORS[brandModal.colorIndex % BRAND_COLORS.length]}
+        periodParams={periodToParams(period, customFrom, customTo)}
+        onClose={() => setBrandModal({ open: false, brand: null, colorIndex: 0 })}
+      />
     </div>
   );
 }

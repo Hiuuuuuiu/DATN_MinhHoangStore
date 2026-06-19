@@ -1,7 +1,6 @@
 import { Link } from "react-router";
 import { MapPin, Phone, Mail, Facebook, Youtube } from "lucide-react";
 
-// ── Simple TikTok icon (lucide không có) ──────────────────────────────────────
 function TikTokIcon({ size = 18 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
@@ -54,13 +53,11 @@ const SOCIALS = [
 export default function Footer() {
   return (
     <footer className="mt-16 border-t border-slate-100 bg-white">
-      {/* ── Top section ─────────────────────────────────────────────────────── */}
-      <div className="w-[80%] mx-auto px-0 py-12">
+      <div className="w-[80%] mx-auto px-4 py-12">
         <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-5">
 
           {/* Brand column */}
           <div className="lg:col-span-2 flex flex-col gap-4">
-            {/* Logo */}
             <Link to="/" className="flex items-center gap-3 w-fit">
               <div
                 className="w-10 h-10 flex items-center justify-center rounded-lg border"
@@ -78,7 +75,6 @@ export default function Footer() {
               Chuyên cung cấp điện thoại chính hãng, hàng nhập khẩu chất lượng cao với giá tốt nhất thị trường.
             </p>
 
-            {/* Contact info */}
             <div className="flex flex-col gap-2 text-base text-slate-500">
               <div className="flex items-start gap-2">
                 <MapPin size={14} className="flex-shrink-0 mt-0.5" style={{ color: BRAND }} />
@@ -86,7 +82,7 @@ export default function Footer() {
               </div>
               <div className="flex items-center gap-2">
                 <Phone size={14} className="flex-shrink-0" style={{ color: BRAND }} />
-                <a href="tel:+84000000000" className="hover:text-slate-800 transition-colors">+84 000 000 000</a>
+                <a href="tel:+84123456789" className="hover:text-slate-800 transition-colors">+84 123 456 789</a>
               </div>
               <div className="flex items-center gap-2">
                 <Mail size={14} className="flex-shrink-0" style={{ color: BRAND }} />
@@ -96,10 +92,9 @@ export default function Footer() {
               </div>
             </div>
 
-            {/* Socials */}
             <div className="flex items-center gap-2 mt-1">
               {SOCIALS.map((s) => (
-                <a
+                <a 
                   key={s.label}
                   href={s.href}
                   target="_blank"

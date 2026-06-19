@@ -1,7 +1,9 @@
+/**
+ * ProductDescription – layout tối kiểu Apple product page.
+ */
 
 const DARK_BG = "#000";
 
-/* Heading — không nền, chữ trắng, clamp gọn trong tile */
 const headingStyle = {
   fontSize: "clamp(1.05rem, 1.7vw, 1.55rem)",
   fontWeight: 600,
@@ -21,7 +23,6 @@ const captionStyle = {
   padding: "4px 10px 6px",
 };
 
-/* ── Collect consecutive image blocks from index ─────────────────────────── */
 function collectImages(blocks, startIdx) {
   const imgs = [];
   let j = startIdx;
@@ -29,7 +30,6 @@ function collectImages(blocks, startIdx) {
   return { imgs, nextIdx: j };
 }
 
-/* ── Render images inside a dark tile ────────────────────────────────────── */
 function TileImages({ imgs }) {
   if (imgs.length === 1) {
     return (
@@ -61,7 +61,6 @@ function TileImages({ imgs }) {
   );
 }
 
-/* ── Single tile ─────────────────────────────────────────────────────────── */
 function Tile({ heading, subtext, imgs }) {
   const hasText = heading || subtext;
   const hasImgs = imgs && imgs.length > 0;
@@ -71,14 +70,12 @@ function Tile({ heading, subtext, imgs }) {
       className="rounded-xl overflow-hidden relative w-full"
       style={{ background: DARK_BG, height: 570 }}
     >
-      {/* Hình ảnh chiếm toàn tile */}
       {hasImgs && (
         <div className="absolute inset-0">
           <TileImages imgs={imgs} />
         </div>
       )}
 
-      {/* Gradient đen mờ phía trên để làm nổi text */}
       {hasImgs && hasText && (
         <div
           className="absolute inset-x-0 top-0"
@@ -90,11 +87,10 @@ function Tile({ heading, subtext, imgs }) {
         />
       )}
 
-      {/* Text overlay — nằm trên gradient, px gọn */}
       {hasText && (
         <div
           className="absolute inset-x-0 top-0 flex flex-col items-center gap-1.5 px-16 pt-10"
-          style={{ pointerEvents: "none"}}
+          style={{ pointerEvents: "none" }}
         >
           {heading && <h2 style={headingStyle}>{heading}</h2>}
           {subtext && (
@@ -114,7 +110,6 @@ function Tile({ heading, subtext, imgs }) {
         </div>
       )}
 
-      {/* Text-only tile (không có ảnh): căn giữa */}
       {hasText && !hasImgs && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6">
           {heading && <h2 style={headingStyle}>{heading}</h2>}
@@ -129,25 +124,20 @@ function Tile({ heading, subtext, imgs }) {
   );
 }
 
-/* ── Main component ──────────────────────────────────────────────────────── */
 const ProductDescription = ({ blocks = [] }) => {
   if (!blocks.length) return null;
 
-  /* Build list of tiles */
   const tiles = [];
   let i = 0;
 
   while (i < blocks.length) {
     const block = blocks[i];
 
-    /* Heading → collect following images and/or paragraph */
     if (block.type === "heading") {
       const next = blocks[i + 1];
 
       if (next?.type === "image") {
-        /* heading + image(s) */
         const { imgs, nextIdx } = collectImages(blocks, i + 1);
-        /* check if there's a paragraph right after images acting as caption */
         let subtext = null;
         let endIdx = nextIdx;
         if (blocks[nextIdx]?.type === "paragraph") {
@@ -158,24 +148,20 @@ const ProductDescription = ({ blocks = [] }) => {
         i = endIdx;
 
       } else if (next?.type === "paragraph") {
-        /* heading + paragraph, no images */
         tiles.push({ heading: block.content, subtext: next.content, imgs: [] });
         i += 2;
 
       } else {
-        /* heading standalone */
         tiles.push({ heading: block.content, subtext: null, imgs: [] });
         i++;
       }
 
     } else if (block.type === "image") {
-      /* image(s) standalone */
       const { imgs, nextIdx } = collectImages(blocks, i);
       tiles.push({ heading: null, subtext: null, imgs });
       i = nextIdx;
 
     } else if (block.type === "paragraph") {
-      /* paragraph standalone */
       tiles.push({ heading: null, subtext: block.content, imgs: [] });
       i++;
 
@@ -184,7 +170,6 @@ const ProductDescription = ({ blocks = [] }) => {
     }
   }
 
-  /* Render tiles in 2-col grid; last odd tile spans full row */
   const rows = [];
   for (let r = 0; r < tiles.length; r += 2) {
     const a = tiles[r];
@@ -203,7 +188,7 @@ const ProductDescription = ({ blocks = [] }) => {
   }
 
   return (
-    <div className="rounded-xl py-25 px-20 flex flex-col gap-6" style={{ background: "#2c2c2e" }}>
+    <div className="rounded-xl py-24 px-20 flex flex-col gap-6" style={{ background: "#2c2c2e" }}>
       {rows}
     </div>
   );

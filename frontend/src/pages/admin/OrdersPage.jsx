@@ -9,8 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { STATUS_LABEL as statusLabel, STATUS_VARIANT as statusVariant } from "@/components/admin/dashboard/dashboardUtils";
+
 const nextStatuses = {
   pending: ["confirmed", "cancelled"],
   confirmed: ["shipping", "cancelled"],
@@ -24,45 +26,78 @@ const fmtDate = (d) =>
   d ? new Date(d).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
 function OrderDetail({ order, onStatusChange }) {
-  const [status, setStatus] = useState(order.status);
   const [updating, setUpdating] = useState(false);
   const nexts = nextStatuses[order.status] || [];
   const isCancelRequested = order.status === "cancel_requested";
 
-  const handleUpdate = async (newStatus) => {
-    if (!confirm(`Chuyển đơn sang "${statusLabel[newStatus]}"?`)) return;
+  // Confirm modal state
+  const [confirmState, setConfirmState] = useState({
+    open: false,
+    title: "",
+    description: "",
+    variant: "warning",
+    confirmLabel: "Xác nhận",
+    action: null,
+  });
+
+  const openConfirm = ({ title, description, variant = "warning", confirmLabel = "Xác nhận", action }) => {
+    setConfirmState({ open: true, title, description, variant, confirmLabel, action });
+  };
+
+  const closeConfirm = () => setConfirmState((s) => ({ ...s, open: false }));
+
+  const handleConfirmAction = async () => {
+    if (!confirmState.action) return;
     setUpdating(true);
     try {
-      await orderService.updateStatus(order._id, { status: newStatus });
-      toast.success("Cập nhật thành công!");
+      await confirmState.action();
       onStatusChange();
-    } catch (err) {
+    } catch {
       toast.error("Lỗi cập nhật trạng thái");
-    } finally { setUpdating(false); }
+    } finally {
+      setUpdating(false);
+      closeConfirm();
+    }
   };
 
-  const handleApproveCancel = async () => {
-    if (!confirm("Duyệt yêu cầu hủy đơn này? Đơn sẽ chuyển sang trạng thái Đã hủy.")) return;
-    setUpdating(true);
-    try {
-      await orderService.approveCancel(order._id);
-      toast.success("Đã duyệt hủy đơn hàng!");
-      onStatusChange();
-    } catch (err) {
-      toast.error("Lỗi khi duyệt hủy đơn");
-    } finally { setUpdating(false); }
+  const handleUpdate = (newStatus) => {
+    const isCancel = newStatus === "cancelled";
+    openConfirm({
+      title: `Cập nhật trạng thái`,
+      description: `Chuyển đơn sang "${statusLabel[newStatus]}"?`,
+      variant: isCancel ? "danger" : "info",
+      confirmLabel: isCancel ? "Huỷ đơn" : "Xác nhận",
+      action: async () => {
+        await orderService.updateStatus(order._id, { status: newStatus });
+        toast.success("Cập nhật thành công!");
+      },
+    });
   };
 
-  const handleRejectCancel = async () => {
-    if (!confirm("Từ chối yêu cầu hủy? Đơn sẽ trở về trạng thái Chờ xác nhận.")) return;
-    setUpdating(true);
-    try {
-      await orderService.rejectCancel(order._id);
-      toast.success("Đã từ chối yêu cầu hủy!");
-      onStatusChange();
-    } catch (err) {
-      toast.error("Lỗi khi từ chối hủy đơn");
-    } finally { setUpdating(false); }
+  const handleApproveCancel = () => {
+    openConfirm({
+      title: "Duyệt yêu cầu huỷ đơn",
+      description: "Đơn hàng sẽ chuyển sang trạng thái Đã huỷ. Hành động này không thể hoàn tác.",
+      variant: "danger",
+      confirmLabel: "Duyệt huỷ",
+      action: async () => {
+        await orderService.approveCancel(order._id);
+        toast.success("Đã duyệt huỷ đơn hàng!");
+      },
+    });
+  };
+
+  const handleRejectCancel = () => {
+    openConfirm({
+      title: "Từ chối yêu cầu huỷ",
+      description: "Đơn sẽ trở về trạng thái Chờ xác nhận.",
+      variant: "warning",
+      confirmLabel: "Từ chối",
+      action: async () => {
+        await orderService.rejectCancel(order._id);
+        toast.success("Đã từ chối yêu cầu huỷ!");
+      },
+    });
   };
 
   const handlePrint = () => {
@@ -86,123 +121,137 @@ function OrderDetail({ order, onStatusChange }) {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Trạng thái */}
-      <div className="flex items-center justify-between">
-        <Badge variant={statusVariant[order.status]} className="text-sm px-3 py-1">{statusLabel[order.status]}</Badge>
-        <div className="flex gap-2">
-          {isCancelRequested ? (
-            <>
-              <Button size="sm" variant="destructive" onClick={handleApproveCancel} disabled={updating}>
-                ✓ Duyệt hủy đơn
-              </Button>
-              <Button size="sm" variant="outline" onClick={handleRejectCancel} disabled={updating}>
-                ✗ Từ chối hủy
-              </Button>
-            </>
-          ) : (
-            nexts.map(s => (
-              <Button key={s} size="sm" variant={s === "cancelled" ? "destructive" : "default"} onClick={() => handleUpdate(s)} disabled={updating}>
-                → {statusLabel[s]}
-              </Button>
-            ))
-          )}
-          <Button size="sm" variant="outline" onClick={handlePrint}>
-            <Printer className="size-3.5" /> In đơn
-          </Button>
+    <>
+      <div className="space-y-5">
+        {/* Trạng thái */}
+        <div className="flex items-center justify-between">
+          <Badge variant={statusVariant[order.status]} className="text-sm px-3 py-1">{statusLabel[order.status]}</Badge>
+          <div className="flex gap-2">
+            {isCancelRequested ? (
+              <>
+                <Button size="sm" variant="destructive" onClick={handleApproveCancel} disabled={updating}>
+                  ✓ Duyệt huỷ đơn
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleRejectCancel} disabled={updating}>
+                  ✗ Từ chối huỷ
+                </Button>
+              </>
+            ) : (
+              nexts.map(s => (
+                <Button key={s} size="sm" variant={s === "cancelled" ? "destructive" : "default"} onClick={() => handleUpdate(s)} disabled={updating}>
+                  → {statusLabel[s]}
+                </Button>
+              ))
+            )}
+            <Button size="sm" variant="outline" onClick={handlePrint}>
+              <Printer className="size-3.5" /> In đơn
+            </Button>
+          </div>
         </div>
-      </div>
 
-      {/* Hiển thị lý do yêu cầu hủy nếu có */}
-      {isCancelRequested && order.cancelRequestReason && (
-        <div className="p-3 rounded-lg bg-orange-50 border border-orange-200 text-sm text-orange-700">
-          <span className="font-semibold">Lý do khách yêu cầu hủy: </span>
-          {order.cancelRequestReason}
-        </div>
-      )}
+        {/* Hiển thị lý do yêu cầu huỷ nếu có */}
+        {isCancelRequested && order.cancelRequestReason && (
+          <div className="p-3 rounded-lg bg-orange-50 border border-orange-200 text-sm text-orange-700">
+            <span className="font-semibold">Lý do khách yêu cầu huỷ: </span>
+            {order.cancelRequestReason}
+          </div>
+        )}
 
-      {/* Thông tin khách */}
-      <div className="grid grid-cols-2 gap-4 text-sm">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase text-muted-foreground">Khách hàng</p>
-          <p className="font-medium">{order.user?.displayName}</p>
-          <p className="text-muted-foreground">{order.user?.email}</p>
+        {/* Thông tin khách */}
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase text-muted-foreground">Khách hàng</p>
+            <p className="font-medium">{order.user?.displayName}</p>
+            <p className="text-muted-foreground">{order.user?.email}</p>
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase text-muted-foreground">Giao đến</p>
+            <p className="font-medium">{order.shippingAddress?.fullName} — {order.shippingAddress?.phone}</p>
+            <p className="text-muted-foreground text-xs">
+              {order.shippingAddress?.detail}, {order.shippingAddress?.ward},<br/>
+              {order.shippingAddress?.district}, {order.shippingAddress?.province}
+            </p>
+          </div>
         </div>
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase text-muted-foreground">Giao đến</p>
-          <p className="font-medium">{order.shippingAddress?.fullName} — {order.shippingAddress?.phone}</p>
-          <p className="text-muted-foreground text-xs">
-            {order.shippingAddress?.detail}, {order.shippingAddress?.ward},<br/>
-            {order.shippingAddress?.district}, {order.shippingAddress?.province}
-          </p>
-        </div>
-      </div>
 
-      {/* Sản phẩm */}
-      <div>
-        <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Sản phẩm</p>
-        <div className="space-y-2">
-          {order.items.map((item, i) => (
-            <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-muted/40">
-              {item.thumbnail && <img src={item.thumbnail} alt="" className="h-10 w-10 object-cover rounded" />}
-              <div className="flex-1">
-                <p className="text-sm font-medium">{item.name}</p>
-                <p className="text-xs text-muted-foreground">{item.color} / {item.storage} × {item.quantity}</p>
+        {/* Sản phẩm */}
+        <div>
+          <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Sản phẩm</p>
+          <div className="space-y-2">
+            {order.items.map((item, i) => (
+              <div key={i} className="flex items-center gap-3 p-2 rounded-lg bg-muted/40">
+                {item.thumbnail && <img src={item.thumbnail} alt="" className="h-10 w-10 object-cover rounded" />}
+                <div className="flex-1">
+                  <p className="text-sm font-medium">{item.name}</p>
+                  <p className="text-xs text-muted-foreground">{item.color} / {item.storage} × {item.quantity}</p>
+                </div>
+                <p className="text-sm font-medium">{fmt(item.price * item.quantity)}</p>
               </div>
-              <p className="text-sm font-medium">{fmt(item.price * item.quantity)}</p>
-            </div>
-          ))}
+            ))}
+          </div>
+        </div>
+
+        {/* Tổng tiền */}
+        <div className="border-t pt-3 space-y-1 text-sm">
+          <div className="flex justify-between"><span className="text-muted-foreground">Tạm tính</span><span>{fmt(order.subtotal)}</span></div>
+          {order.discount > 0 && <div className="flex justify-between text-green-600"><span>Giảm giá</span><span>-{fmt(order.discount)}</span></div>}
+          <div className="flex justify-between"><span className="text-muted-foreground">Phí ship</span><span>{fmt(order.shippingFee)}</span></div>
+          <div className="flex justify-between font-bold text-base pt-1 border-t">
+            <span>Tổng cộng</span><span className="text-primary">{fmt(order.total)}</span>
+          </div>
+        </div>
+
+        {/* Thanh toán */}
+        <div className="text-sm text-muted-foreground">
+          <span className="font-medium">Thanh toán: </span>
+          {order.paymentMethod?.toUpperCase()} —{" "}
+          <Badge variant={order.paymentStatus === "paid" ? "success" : "warning"} className="text-xs">
+            {order.paymentStatus === "paid" ? "Đã thanh toán" : "Chưa thanh toán"}
+          </Badge>
+        </div>
+
+        {/* Mốc thời gian */}
+        <div className="border-t pt-3 space-y-1 text-sm">
+          <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Lịch sử trạng thái</p>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+            <span className="text-muted-foreground">🕐 Đặt hàng</span>
+            <span className="font-medium">{fmtDate(order.createdAt)}</span>
+            {order.confirmedAt && <>
+              <span className="text-muted-foreground">✅ Xác nhận đơn</span>
+              <span className="font-medium">{fmtDate(order.confirmedAt)}</span>
+            </>}
+            {order.shippedAt && <>
+              <span className="text-muted-foreground">🚚 Bắt đầu giao</span>
+              <span className="font-medium">{fmtDate(order.shippedAt)}</span>
+            </>}
+            {order.deliveredAt && <>
+              <span className="text-muted-foreground">📦 Đã giao xong</span>
+              <span className="font-medium">{fmtDate(order.deliveredAt)}</span>
+            </>}
+            {order.cancelRequestedAt && <>
+              <span className="text-muted-foreground">⚠️ Yêu cầu huỷ</span>
+              <span className="font-medium">{fmtDate(order.cancelRequestedAt)}</span>
+            </>}
+            {order.cancelledAt && <>
+              <span className="text-muted-foreground">❌ Đã huỷ</span>
+              <span className="font-medium">{fmtDate(order.cancelledAt)}</span>
+            </>}
+          </div>
         </div>
       </div>
 
-      {/* Tổng tiền */}
-      <div className="border-t pt-3 space-y-1 text-sm">
-        <div className="flex justify-between"><span className="text-muted-foreground">Tạm tính</span><span>{fmt(order.subtotal)}</span></div>
-        {order.discount > 0 && <div className="flex justify-between text-green-600"><span>Giảm giá</span><span>-{fmt(order.discount)}</span></div>}
-        <div className="flex justify-between"><span className="text-muted-foreground">Phí ship</span><span>{fmt(order.shippingFee)}</span></div>
-        <div className="flex justify-between font-bold text-base pt-1 border-t">
-          <span>Tổng cộng</span><span className="text-primary">{fmt(order.total)}</span>
-        </div>
-      </div>
-
-      {/* Thanh toán */}
-      <div className="text-sm text-muted-foreground">
-        <span className="font-medium">Thanh toán: </span>
-        {order.paymentMethod?.toUpperCase()} —{" "}
-        <Badge variant={order.paymentStatus === "paid" ? "success" : "warning"} className="text-xs">
-          {order.paymentStatus === "paid" ? "Đã thanh toán" : "Chưa thanh toán"}
-        </Badge>
-      </div>
-
-      {/* Mốc thời gian */}
-      <div className="border-t pt-3 space-y-1 text-sm">
-        <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Lịch sử trạng thái</p>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-          <span className="text-muted-foreground">🕐 Đặt hàng</span>
-          <span className="font-medium">{fmtDate(order.createdAt)}</span>
-          {order.confirmedAt && <>
-            <span className="text-muted-foreground">✅ Xác nhận đơn</span>
-            <span className="font-medium">{fmtDate(order.confirmedAt)}</span>
-          </>}
-          {order.shippedAt && <>
-            <span className="text-muted-foreground">🚚 Bắt đầu giao</span>
-            <span className="font-medium">{fmtDate(order.shippedAt)}</span>
-          </>}
-          {order.deliveredAt && <>
-            <span className="text-muted-foreground">📦 Đã giao xong</span>
-            <span className="font-medium">{fmtDate(order.deliveredAt)}</span>
-          </>}
-          {order.cancelRequestedAt && <>
-            <span className="text-muted-foreground">⚠️ Yêu cầu hủy</span>
-            <span className="font-medium">{fmtDate(order.cancelRequestedAt)}</span>
-          </>}
-          {order.cancelledAt && <>
-            <span className="text-muted-foreground">❌ Đã hủy</span>
-            <span className="font-medium">{fmtDate(order.cancelledAt)}</span>
-          </>}
-        </div>
-      </div>
-    </div>
+      {/* Confirm Modal */}
+      <ConfirmModal
+        open={confirmState.open}
+        onClose={closeConfirm}
+        onConfirm={handleConfirmAction}
+        title={confirmState.title}
+        description={confirmState.description}
+        variant={confirmState.variant}
+        confirmLabel={confirmState.confirmLabel}
+        loading={updating}
+      />
+    </>
   );
 }
 

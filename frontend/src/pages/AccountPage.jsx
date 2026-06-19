@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useNavigate } from "react-router";
 import {
   User, MapPin, Plus, Pencil, Trash2, Star, Check, X,
@@ -191,14 +192,19 @@ export default function AccountPage() {
     } finally { setAddrSaving(false); }
   };
 
-  const handleDeleteAddr = async (id) => {
-    if (!confirm("Xoá địa chỉ này?")) return;
+  const handleDeleteAddr = (id) => {
+    setDeleteConfirm({ open: true, id });
+  };
+
+  const handleConfirmDeleteAddr = async () => {
     try {
-      await addressService.delete(id);
+      await addressService.delete(deleteConfirm.id);
       toast.success("Đã xoá địa chỉ");
       fetchAddresses();
     } catch {
       toast.error("Không thể xoá địa chỉ");
+    } finally {
+      setDeleteConfirm({ open: false, id: null });
     }
   };
 
@@ -494,6 +500,16 @@ export default function AccountPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmModal
+        open={deleteConfirm.open}
+        onClose={() => setDeleteConfirm({ open: false, id: null })}
+        onConfirm={handleConfirmDeleteAddr}
+        title="Xoá địa chỉ"
+        description="Địa chỉ này sẽ bị xoá vĩnh viễn. Bạn có chắc chắn không?"
+        variant="danger"
+        confirmLabel="Xoá"
+      />
     </div>
   );
 }

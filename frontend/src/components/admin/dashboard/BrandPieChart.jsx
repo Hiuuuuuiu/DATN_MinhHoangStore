@@ -17,6 +17,8 @@ const COLORS = [
   "#84cc16", // lime
 ];
 
+export { COLORS as BRAND_COLORS };
+
 const CustomTooltip = ({ active, payload }) => {
   if (!active || !payload?.length) return null;
   const d = payload[0];
@@ -27,12 +29,13 @@ const CustomTooltip = ({ active, payload }) => {
       <p className="text-muted-foreground">
         {d.payload.qty?.toLocaleString("vi-VN")} sản phẩm · {d.payload.pct}%
       </p>
+      <p className="text-primary/70 mt-1 text-[10px]">Click để xem chi tiết →</p>
     </div>
   );
 };
 
 const renderCustomLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, pct }) => {
-  if (pct < 4) return null; // skip labels quá nhỏ
+  if (pct < 4) return null;
   const RADIAN = Math.PI / 180;
   const r = innerRadius + (outerRadius - innerRadius) * 0.55;
   const x = cx + r * Math.cos(-midAngle * RADIAN);
@@ -51,8 +54,7 @@ const renderCustomLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, pct }) 
   );
 };
 
-export function BrandPieChart({ data = [], loading }) {
-  // Tính phần trăm
+export function BrandPieChart({ data = [], loading, onBrandClick }) {
   const total = data.reduce((s, d) => s + d.revenue, 0) || 1;
   const chartData = data.map((d) => ({
     ...d,
@@ -60,10 +62,26 @@ export function BrandPieChart({ data = [], loading }) {
     pct: Math.round((d.revenue / total) * 100),
   }));
 
+  const handleClick = (cellData) => {
+    if (!onBrandClick || !cellData) return;
+    // cellData từ Pie onClick có dạng { name, value, payload, ... }
+    const brand = cellData?.activePayload?.[0]?.payload ?? cellData;
+    onBrandClick(brand);
+  };
+
   return (
     <div className="rounded-2xl border border-border/40 bg-background p-5">
-      <p className="font-semibold text-sm mb-1">Doanh thu theo thương hiệu</p>
-      <p className="text-xs text-muted-foreground mb-4">Tỷ trọng doanh thu từng brand trong kỳ</p>
+      <div className="flex items-start justify-between mb-1">
+        <div>
+          <p className="font-semibold text-sm">Doanh thu theo thương hiệu</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Tỷ trọng doanh thu từng brand trong kỳ
+            {onBrandClick && (
+              <span className="ml-1 text-primary/70">· Click vào để xem chi tiết</span>
+            )}
+          </p>
+        </div>
+      </div>
 
       {loading ? (
         <div className="h-64 flex items-center justify-center">
@@ -87,12 +105,16 @@ export function BrandPieChart({ data = [], loading }) {
               labelLine={false}
               label={renderCustomLabel}
               paddingAngle={2}
+              onClick={handleClick}
+              style={onBrandClick ? { cursor: "pointer" } : undefined}
             >
-              {chartData.map((_, i) => (
+              {chartData.map((entry, i) => (
                 <Cell
                   key={i}
                   fill={COLORS[i % COLORS.length]}
                   stroke="transparent"
+                  className={onBrandClick ? "transition-opacity hover:opacity-80" : ""}
+                  data-brand-index={i}
                 />
               ))}
             </Pie>
@@ -100,7 +122,12 @@ export function BrandPieChart({ data = [], loading }) {
             <Legend
               iconType="circle"
               iconSize={8}
-              wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+              wrapperStyle={{ fontSize: 11, paddingTop: 8, cursor: onBrandClick ? "pointer" : "default" }}
+              onClick={(legendItem) => {
+                if (!onBrandClick) return;
+                const brand = chartData.find((d) => d.name === legendItem.value);
+                if (brand) onBrandClick(brand);
+              }}
               formatter={(value, entry) => (
                 <span className="text-foreground">
                   {value}
